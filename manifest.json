@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "R-Cockpit · 币安以损定仓侧边栏",
+  "version": "3.0.0",
+  "description": "Chrome 原生侧边栏：以损定仓、市价锁定实时联动币安、1R/2R/3R 标尺、分批建仓、今日风控小账本（零 API 权限）。",
+  "permissions": [
+    "sidePanel",
+    "tabs",
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://www.binance.com/*",
+    "https://fapi.binance.com/*"
+  ],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "R-Cockpit 以损定仓 (Alt+R)",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+R",
+        "mac": "Alt+R"
+      },
+      "description": "打开 / 切换 R-Cockpit 侧边栏"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.binance.com/*/futures/*",
+        "https://www.binance.com/futures/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

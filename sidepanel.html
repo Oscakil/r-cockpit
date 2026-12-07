@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>R-Cockpit · 以损定仓</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <div class="app">
+      <!-- Live Connection Header -->
+      <header class="header">
+        <div class="header-left">
+          <span class="sym-pill mono" id="symBadge">BTCUSDT</span>
+          <span class="live-price mono" id="livePx">--</span>
+        </div>
+        <div class="header-right">
+          <span class="curfew-moon" id="curfewMoon" title="深夜时段 (00:00–04:59)">🌙</span>
+          <span class="meta-chip hidden" id="bnMetaChip">全仓 · 按币</span>
+          <span class="conn-badge" id="connBadge">
+            <span class="conn-dot"></span>
+            <span id="connText">离线</span>
+          </span>
+        </div>
+      </header>
+
+      <!-- Mode Switch: 单笔 / 分批 -->
+      <nav class="mode-tabs">
+        <button class="mode-tab active" data-mode="single">单笔以损定仓</button>
+        <button class="mode-tab" data-mode="split">分批建仓</button>
+      </nav>
+
+      <!-- Core Card -->
+      <section class="card">
+        <!-- SINGLE MODE -->
+        <div id="singleSection" style="display: flex; flex-direction: column; gap: 9px;">
+          <div class="seg-row">
+            <div class="seg-tabs">
+              <button class="seg-tab" data-otype="limit">限价</button>
+              <button class="seg-tab" data-otype="market">市价</button>
+            </div>
+            <div class="side-pill" id="sidePill">--</div>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span>入场价</span>
+              <div class="chips">
+                <button class="chip" id="useLiveEntry">现价</button>
+              </div>
+            </div>
+            <div class="input-box" id="entryWrap">
+              <input class="mono" id="entryInput" type="text" inputmode="decimal" placeholder="自动跟随现价" />
+              <span class="input-unit">USDT</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- SPLIT MODE -->
+        <div id="splitSection" class="hidden" style="display: flex; flex-direction: column; gap: 8px;">
+          <div class="split-bar">
+            <div class="chips">
+              <button class="chip active" data-legs="2">2 档</button>
+              <button class="chip" data-legs="3">3 档</button>
+              <button class="chip active" data-weight="even">均分风险</button>
+              <button class="chip" data-weight="pyramid">金字塔</button>
+            </div>
+            <div class="side-pill" id="splitSidePill">--</div>
+          </div>
+
+          <div class="split-legs" id="splitLegsContainer">
+            <div class="leg-row" data-leg-idx="0">
+              <span class="leg-tag mono" id="legWeight0">50%</span>
+              <input class="leg-input mono" id="legPrice0" type="text" inputmode="decimal" placeholder="第 1 档入场价" />
+              <span class="leg-qty mono" id="legQty0" title="点击复制">--</span>
+              <button class="leg-fill-btn" id="legFill0" disabled>填入</button>
+            </div>
+            <div class="leg-row" data-leg-idx="1">
+              <span class="leg-tag mono" id="legWeight1">50%</span>
+              <input class="leg-input mono" id="legPrice1" type="text" inputmode="decimal" placeholder="第 2 档入场价" />
+              <span class="leg-qty mono" id="legQty1" title="点击复制">--</span>
+              <button class="leg-fill-btn" id="legFill1" disabled>填入</button>
+            </div>
+            <div class="leg-row hidden" data-leg-idx="2" id="legRow2">
+              <span class="leg-tag mono" id="legWeight2">34%</span>
+              <input class="leg-input mono" id="legPrice2" type="text" inputmode="decimal" placeholder="第 3 档入场价" />
+              <span class="leg-qty mono" id="legQty2" title="点击复制">--</span>
+              <button class="leg-fill-btn" id="legFill2" disabled>填入</button>
+            </div>
+          </div>
+
+          <div class="split-summary" id="splitSummary">
+            <span>填写各档价格 + 统一止损</span>
+            <strong class="mono">--</strong>
+          </div>
+        </div>
+
+        <!-- SHARED STOP LOSS -->
+        <div class="field">
+          <div class="field-head">
+            <span id="stopLabel">止损价</span>
+            <div class="chips">
+              <button class="chip mono" data-slpct="-4">-4</button>
+              <button class="chip mono" data-slpct="-2">-2</button>
+              <button class="chip mono" data-slpct="2">+2</button>
+              <button class="chip mono" data-slpct="4">+4</button>
+            </div>
+          </div>
+          <div class="input-box">
+            <input class="mono" id="stopInput" type="text" inputmode="decimal" placeholder="输入止损价" />
+            <span class="input-unit mono" id="stopPctTag">--</span>
+          </div>
+        </div>
+
+        <!-- SHARED MAX LOSS BUDGET -->
+        <div class="field">
+          <div class="field-head">
+            <span id="riskLabel">最大亏损 (U)</span>
+          </div>
+          <div class="risk-grid">
+            <button class="preset-btn mono" data-risk="150">150</button>
+            <button class="preset-btn mono" data-risk="300">300</button>
+            <button class="preset-btn mono" data-risk="500">500</button>
+            <button class="preset-btn mono" data-risk="800">800</button>
+            <input class="risk-custom mono" id="riskInput" type="text" inputmode="decimal" value="300" title="自定义最大亏损(U)" />
+          </div>
+        </div>
+
+        <!-- SINGLE MODE RESULT + LOCK SYNC CTA -->
+        <div id="singleResultWrap" style="display: flex; flex-direction: column; gap: 8px;">
+          <div class="result-bar">
+            <span class="res-left" id="sumLeft">输入止损价算仓位</span>
+            <span class="res-right mono" id="outQty" title="点击复制">--</span>
+          </div>
+
+          <div class="cta-wrap">
+            <button class="cta-btn" id="lockBtn" disabled>⚡ 锁定联动币安</button>
+            <div class="lock-sub hidden" id="lockSub">实时无感同步币安 · 下单后自动解锁</div>
+          </div>
+        </div>
+
+        <div class="toast" id="toastBox"></div>
+      </section>
+
+      <!-- Module 1: Slim 1-Row R-Ruler -->
+      <section class="r-ruler" id="rRuler">
+        <div class="r-cell r1" data-rcopy="r1" title="点击复制 1R 推保本价">
+          <span class="r-label">1R 推保本</span>
+          <span class="r-val mono" id="r1Val">--</span>
+        </div>
+        <div class="r-cell r2" data-rcopy="r2" title="点击复制 2R 目标价">
+          <span class="r-label">2R 目标</span>
+          <span class="r-val mono" id="r2Val">--</span>
+        </div>
+        <div class="r-cell r3" data-rcopy="r3" title="点击复制 3R 目标价">
+          <span class="r-label">3R 目标</span>
+          <span class="r-val mono" id="r3Val">--</span>
+        </div>
+      </section>
+
+      <!-- Module 3: Today Risk Ledger -->
+      <section class="ledger-card">
+        <div class="ledger-head">
+          <div class="ledger-title-wrap">
+            <span class="ledger-title">今日风控账本</span>
+            <span class="ledger-stat mono" id="ledgerStat">0 笔 · 0 U</span>
+          </div>
+          <div class="ledger-actions">
+            <button class="ghost-btn" id="manualLogBtn" title="手动记入当前计划">+ 记一笔</button>
+            <button class="ghost-btn" id="clearLedgerBtn" title="清空今日记录">清空</button>
+          </div>
+        </div>
+        <div class="ledger-list" id="ledgerList">
+          <div class="ledger-empty">锁定联动并在币安下单后自动记录<br />也可点右上角「+ 记一笔」手动记录</div>
+        </div>
+      </section>
+    </div>
+
+    <script src="engine.js"></script>
+    <script src="sidepanel.js"></script>
+  </body>
+</html>
