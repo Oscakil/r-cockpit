@@ -143,6 +143,8 @@
     const symbol = detectSymbol();
     const panelRoot = findOrderPanelRoot();
     const qtyEl = document.querySelector('input[id^="unitAmount"]');
+    const limEl = document.querySelector('input[id^="limitPrice"]');
+    const bnLimitPrice = limEl && isDomVisible(limEl) ? parseCleanNumber(limEl.value) : 0;
     return {
       connected: true,
       symbol,
@@ -151,6 +153,7 @@
       binanceUnit: detectUnit(panelRoot),
       marginMode: detectMarginMode(),
       binanceOrderType: detectBinanceOrderType(),
+      binanceLimitPrice: bnLimitPrice,
       qtyValue: qtyEl ? normalizeNumStr(qtyEl.value) : "",
       hasOrderForm: Boolean(qtyEl),
       locked: bridgeState.locked,
@@ -475,7 +478,7 @@
     }
 
     // 3. Push snapshot to Side Panel only when meaningful fields change
-    const hash = `${snap.symbol}|${snap.livePrice}|${snap.binanceUnit}|${snap.marginMode}|${snap.binanceOrderType}|${snap.hasOrderForm}`;
+    const hash = `${snap.symbol}|${snap.livePrice}|${snap.binanceUnit}|${snap.marginMode}|${snap.binanceOrderType}|${snap.binanceLimitPrice}|${snap.hasOrderForm}`;
     if (hash !== bridgeState.lastSnapshotHash) {
       bridgeState.lastSnapshotHash = hash;
       pushBridgeEvent({ event: "SNAPSHOT", snapshot: snap });
@@ -512,6 +515,6 @@
   // Also expose helper for Playwright E2E testing in isolated world
   window.__RCockpitBridgeTest = { getSnapshot, handleSyncCommand, disarmLock };
 
-  setInterval(pollPage, 350);
+  setInterval(pollPage, 250);
   pollPage();
 })();

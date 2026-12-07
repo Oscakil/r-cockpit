@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>R-Cockpit v3.0 · Deterministic Risk-Based Position Sizing</title>
+    <title>R-Cockpit v3.1 · Deterministic Risk-Based Position Sizing</title>
     <meta
       name="description"
       content="Interactive web sandbox for R-Cockpit — a zero-dependency Chrome Native Side Panel extension for deterministic futures position sizing, split-entry scaling, and net-of-fee 1R/2R/3R targets."
@@ -507,8 +507,113 @@
         font-weight: 700;
         padding: 3px 8px;
         border-radius: 5px;
+        border: 1px solid transparent;
         background: var(--bg-elev);
         color: var(--text-muted);
+        cursor: pointer;
+      }
+
+      .side-pill:hover {
+        border-color: var(--gold);
+      }
+
+      .scrubber-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin-top: 2px;
+      }
+
+      .scrubber-edge {
+        font-size: 10px;
+        color: var(--text-muted);
+        min-width: 26px;
+      }
+
+      .sl-slider {
+        flex: 1;
+        accent-color: var(--gold);
+        height: 4px;
+        cursor: pointer;
+      }
+
+      .geo-wrap {
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px solid var(--border-subtle);
+      }
+
+      .geo-wrap.inactive {
+        opacity: 0.35;
+      }
+
+      .geo-bar {
+        position: relative;
+        height: 6px;
+        border-radius: 999px;
+        overflow: hidden;
+        display: flex;
+        background: var(--bg-elev);
+      }
+
+      .geo-risk {
+        width: 25%;
+        background: var(--red);
+      }
+
+      .geo-reward {
+        width: 75%;
+        background: linear-gradient(90deg, var(--gold) 0%, var(--green) 100%);
+      }
+
+      .geo-entry-pin {
+        position: absolute;
+        left: 25%;
+        top: -1px;
+        bottom: -1px;
+        width: 2px;
+        background: #ffffff;
+      }
+
+      .geo-ticks {
+        display: flex;
+        justify-content: space-between;
+        font-size: 10px;
+        color: var(--text-muted);
+        margin-top: 4px;
+      }
+
+      .geo-ticks .t-sl {
+        color: var(--red);
+      }
+
+      .geo-ticks .t-r3 {
+        color: var(--green);
+      }
+
+      .budget-track {
+        height: 4px;
+        background: var(--bg-input);
+        border-radius: 999px;
+        overflow: hidden;
+        margin-bottom: 8px;
+      }
+
+      .budget-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--green);
+        transition: width 0.25s ease, background 0.25s ease;
+      }
+
+      .pill-link {
+        text-decoration: none;
+        transition: border-color 0.15s, color 0.15s;
+      }
+
+      .pill-link:hover {
+        border-color: var(--gold);
+        color: var(--gold);
       }
 
       .side-pill.long {
@@ -919,15 +1024,15 @@
         <div class="brand">
           <div class="brand-mark">R</div>
           <div>
-            <div class="brand-title">R-Cockpit v3.0</div>
-            <div class="brand-sub">Interactive Web Sandbox · Chrome Native Side Panel Extension</div>
+            <div class="brand-title">R-Cockpit v3.1</div>
+            <div class="brand-sub">Interactive Web Sandbox · Chrome Native Side Panel Extension (EN / 中文)</div>
           </div>
         </div>
         <div class="badges">
-          <span class="pill gold">Chrome Manifest V3</span>
+          <a class="pill pill-link gold" href="https://github.com/Oscakil/r-cockpit" target="_blank" rel="noopener">GitHub Repo ↗</a>
+          <span class="pill">Chrome Manifest V3</span>
           <span class="pill green">Zero API Keys</span>
           <span class="pill">0 Dependencies</span>
-          <span class="pill">MIT License</span>
         </div>
       </header>
 
@@ -1062,7 +1167,7 @@
                   <button class="seg-tab" data-otype="limit">Limit</button>
                   <button class="seg-tab active" data-otype="market">Market</button>
                 </div>
-                <div class="side-pill" id="sidePill">--</div>
+                <button class="side-pill" id="sidePill" title="Click to mirror-flip LONG / SHORT stop-loss">--</button>
               </div>
 
               <div class="field">
@@ -1093,6 +1198,7 @@
                   <button class="chip" data-legs="3">3 Legs</button>
                   <button class="chip active" data-weight="even">Even</button>
                   <button class="chip" data-weight="pyramid">Pyramid</button>
+                  <button class="chip" id="autoLadderBtn" title="Auto-generate evenly spaced limit entries between live price and stop-loss">⚡ Ladder</button>
                 </div>
                 <div class="side-pill" id="splitSidePill">--</div>
               </div>
@@ -1139,6 +1245,11 @@
                 <input class="mono" id="stopInput" type="text" inputmode="decimal" placeholder="Enter stop-loss" />
                 <span class="input-unit mono" id="stopPctTag">--</span>
               </div>
+              <div class="scrubber-row" title="Drag to fine-tune stop-loss distance (0.5% - 8%)">
+                <span class="scrubber-edge mono">0.5%</span>
+                <input class="sl-slider" id="slSlider" type="range" min="0.5" max="8" step="0.1" value="2.0" />
+                <span class="scrubber-edge mono">8%</span>
+              </div>
             </div>
 
             <!-- Shared Max Risk Budget -->
@@ -1156,16 +1267,30 @@
               </div>
             </div>
 
-            <!-- Single Result + CTA -->
+            <!-- Single Result + Geometry + CTA -->
             <div id="singleResultWrap" style="display: flex; flex-direction: column; gap: 8px">
-              <div class="result-bar">
-                <span class="res-left" id="sumLeft">Enter stop-loss to size</span>
-                <span class="res-right mono" id="outQty" title="Click to copy">--</span>
+              <div class="result-bar" style="flex-direction: column; align-items: stretch; gap: 4px">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
+                  <span class="res-left" id="sumLeft">Enter stop-loss to size</span>
+                  <span class="res-right mono" id="outQty" title="Click to copy">--</span>
+                </div>
+                <div class="geo-wrap inactive" id="geoWrap">
+                  <div class="geo-bar">
+                    <div class="geo-risk"></div>
+                    <div class="geo-reward"></div>
+                    <div class="geo-entry-pin"></div>
+                  </div>
+                  <div class="geo-ticks mono">
+                    <span class="t-sl" id="geoSlTxt">SL</span>
+                    <span id="geoEnTxt">ENTRY</span>
+                    <span class="t-r3" id="geoR3Txt">3R</span>
+                  </div>
+                </div>
               </div>
               <div>
                 <button class="cta-btn" id="lockBtn" disabled>⚡ Lock &amp; Live Sync</button>
                 <div class="lock-sub hidden" id="lockSub">
-                  Live syncing mock ticket · Auto-unlocks on order submit
+                  Live syncing mock ticket · Enter lock / Esc unlock
                 </div>
               </div>
             </div>
@@ -1194,12 +1319,16 @@
             <div class="ledger-head">
               <div>
                 <span class="ledger-title">Daily Risk Ledger</span>
-                <span class="ledger-stat mono" id="ledgerStat">0 trades · 0 U</span>
+                <span class="ledger-stat mono" id="ledgerStat">0 trades · $0/$1000</span>
               </div>
               <div class="ledger-actions">
                 <button class="ghost-btn" id="manualLogBtn">+ Log</button>
+                <button class="ghost-btn" id="copyLedgerBtn" title="Copy Markdown review summary">📋</button>
                 <button class="ghost-btn" id="clearLedgerBtn">Clear</button>
               </div>
+            </div>
+            <div class="budget-track" title="Daily Risk Cap Progress ($1000)">
+              <div class="budget-fill" id="budgetFill"></div>
             </div>
             <div class="ledger-list" id="ledgerList">
               <div class="ledger-empty">
@@ -1212,7 +1341,7 @@
       </main>
 
       <footer>
-        <span>R-Cockpit v3.0 · Deterministic Sizing Engine (Zero Dependencies)</span>
+        <span>R-Cockpit v3.1 · Deterministic Sizing Engine (Zero Dependencies)</span>
         <span>All calculations run 100% client-side in your browser.</span>
       </footer>
     </div>
@@ -1535,8 +1664,13 @@
 
         function renderLedger() {
           const list = $("ledgerList");
+          const cap = 1000;
           const totalRisk = state.ledger.reduce((s, x) => s + Number(x.riskUsdt || 0), 0);
-          $("ledgerStat").textContent = `${state.ledger.length} trades · $${totalRisk.toFixed(0)}`;
+          $("ledgerStat").textContent = `${state.ledger.length} trades · $${totalRisk.toFixed(0)}/$${cap}`;
+          const pct = Math.min(100, (totalRisk / cap) * 100);
+          const fill = $("budgetFill");
+          fill.style.width = `${pct}%`;
+          fill.style.background = pct >= 90 ? "var(--red)" : pct >= 60 ? "var(--gold)" : "var(--green)";
           if (!state.ledger.length) {
             list.innerHTML =
               '<div class="ledger-empty">Orders submitted while locked are logged automatically.<br />Or click "+ Log" to record the active plan.</div>';
@@ -1610,6 +1744,11 @@
               $("r1Val").textContent = fmt(plan.r1Price, cfg.priceStep);
               $("r2Val").textContent = fmt(plan.r2Price, cfg.priceStep);
               $("r3Val").textContent = fmt(plan.r3Price, cfg.priceStep);
+              $("slSlider").value = Math.min(8, Math.max(0.5, plan.stopDistPct)).toFixed(1);
+              $("geoWrap").classList.remove("inactive");
+              $("geoSlTxt").textContent = `SL ${fmt(plan.stopPrice, cfg.priceStep)}`;
+              $("geoEnTxt").textContent = `${plan.side} ${fmt(plan.entryPrice, cfg.priceStep)}`;
+              $("geoR3Txt").textContent = `3R ${fmt(plan.r3Price, cfg.priceStep)}`;
               lockBtn.disabled = false;
 
               if (state.locked) {
@@ -1626,6 +1765,10 @@
               $("r1Val").textContent = "--";
               $("r2Val").textContent = "--";
               $("r3Val").textContent = "--";
+              $("geoWrap").classList.add("inactive");
+              $("geoSlTxt").textContent = "SL";
+              $("geoEnTxt").textContent = "ENTRY";
+              $("geoR3Txt").textContent = "3R";
               lockBtn.disabled = true;
               if (state.locked) {
                 state.locked = false;
@@ -1821,6 +1964,76 @@
           localStorage.removeItem("rcockpit_demo_ledger");
           renderLedger();
           showToast("Ledger cleared");
+        });
+
+        $("copyLedgerBtn").addEventListener("click", () => {
+          if (!state.ledger.length) {
+            showToast("No trades to export yet");
+            return;
+          }
+          const lines = state.ledger.map(
+            (r) => `- ${r.ts} | ${r.symbol} ${r.side} | ${r.qty} @ ${r.entryPrice} | SL ${r.stopPrice} | -$${r.riskUsdt}`
+          );
+          navigator.clipboard?.writeText(lines.join("\n"));
+          showToast(`Copied ${lines.length} trade(s) as Markdown`);
+        });
+
+        $("slSlider").addEventListener("input", (e) => {
+          const pct = Number(e.target.value) / 100;
+          const cfg = SYMBOLS[state.symbol];
+          const base =
+            state.mode === "single" && state.orderType === "limit"
+              ? parseFloat($("entryInput").value) || state.livePrice
+              : state.livePrice;
+          const curStop = parseFloat($("stopInput").value);
+          const isShort = curStop > base;
+          const target = RCockpitEngine.roundToStep(base * (isShort ? 1 + pct : 1 - pct), cfg.priceStep);
+          $("stopInput").value = fmt(target, cfg.priceStep);
+          render();
+        });
+
+        $("sidePill").addEventListener("click", () => {
+          const cfg = SYMBOLS[state.symbol];
+          const base =
+            state.orderType === "limit" ? parseFloat($("entryInput").value) || state.livePrice : state.livePrice;
+          const curStop = parseFloat($("stopInput").value);
+          if (!(curStop > 0) || curStop === base) return;
+          const dist = Math.abs(base - curStop);
+          const flipped = curStop < base ? base + dist : Math.max(cfg.priceStep, base - dist);
+          $("stopInput").value = fmt(RCockpitEngine.roundToStep(flipped, cfg.priceStep), cfg.priceStep);
+          showToast("Mirrored side & stop-loss");
+          render();
+        });
+
+        $("autoLadderBtn").addEventListener("click", () => {
+          const cfg = SYMBOLS[state.symbol];
+          const stop = parseFloat($("stopInput").value);
+          if (!(stop > 0) || stop === state.livePrice) {
+            showToast("Set a valid stop-loss first");
+            return;
+          }
+          const n = state.splitLegs;
+          const span = state.livePrice - stop;
+          for (let i = 0; i < n; i++) {
+            const frac = 1 - (i * 0.65) / Math.max(1, n - 1);
+            const px = RCockpitEngine.roundToStep(stop + span * frac, cfg.priceStep);
+            $("legPrice" + i).value = fmt(px, cfg.priceStep);
+          }
+          showToast(`Generated ${n}-leg ladder`);
+          render();
+        });
+
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && state.locked) {
+            state.locked = false;
+            render();
+            showToast("Unlocked (Esc)");
+          } else if (e.key === "Enter" && state.mode === "single" && !state.locked && state.lastSinglePlan?.valid) {
+            if (document.activeElement && document.activeElement.tagName === "BUTTON") return;
+            state.locked = true;
+            render();
+            showToast("Locked & live syncing (Enter)");
+          }
         });
 
         document.querySelectorAll("[data-rcopy]").forEach((cell) =>
