@@ -338,6 +338,25 @@ button:active:not(:disabled) {
   gap: 6px;
 }
 
+.field-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.opt-tag {
+  font-size: 9.5px;
+  color: var(--text-muted);
+  background: var(--bg-elev);
+  border: 1px solid var(--border-subtle);
+  padding: 0 4px;
+  border-radius: 3px;
+  line-height: 1.35;
+  opacity: 0.85;
+}
+
 .chips {
   display: flex;
   align-items: center;
@@ -474,8 +493,16 @@ button:active:not(:disabled) {
   white-space: nowrap;
 }
 
+.input-unit:empty {
+  display: none;
+}
+
 .input-unit.long-dist {
   color: var(--green);
+}
+
+.input-unit.warn-dist {
+  color: var(--amber);
 }
 
 .input-unit.short-dist {
@@ -737,6 +764,13 @@ button:active:not(:disabled) {
   gap: 6px;
 }
 
+.result-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
 .result-top {
   display: flex;
   justify-content: space-between;
@@ -744,24 +778,24 @@ button:active:not(:disabled) {
   gap: 8px;
 }
 
-.res-meta {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  min-width: 0;
-}
-
 .res-left {
   font-size: 11.5px;
   color: var(--text-sub);
   font-weight: 600;
   white-space: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .res-sub {
+  display: block;
+  width: 100%;
   font-size: 10px;
   color: var(--text-muted);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .res-right {
@@ -770,6 +804,7 @@ button:active:not(:disabled) {
   color: var(--gold);
   cursor: pointer;
   white-space: nowrap;
+  flex-shrink: 0;
   padding: 1px 4px;
   border-radius: 4px;
   transition: color 0.15s ease, background-color 0.2s ease, transform 0.14s var(--ease-out);
@@ -854,8 +889,15 @@ button:active:not(:disabled) {
 .geo-ticks {
   display: flex;
   justify-content: space-between;
+  gap: 4px;
   font-size: 9.5px;
   color: #5e6673;
+}
+
+.geo-ticks span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .geo-wrap.short .geo-ticks {
@@ -884,6 +926,7 @@ button:active:not(:disabled) {
 .cta-btn {
   width: 100%;
   height: 37px;
+  padding: 0 8px;
   border: none;
   border-radius: 7px;
   background: var(--gold);
@@ -895,6 +938,9 @@ button:active:not(:disabled) {
   align-items: center;
   justify-content: center;
   gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .cta-btn:hover:not(:disabled) {
@@ -1064,6 +1110,7 @@ button:active:not(:disabled) {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
   background: var(--bg-canvas);
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -1072,9 +1119,21 @@ button:active:not(:disabled) {
   color: var(--text-sub);
 }
 
+.split-summary > span {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .split-summary strong {
   color: var(--gold);
   font-weight: 700;
+}
+
+.split-summary > strong {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* --- Module 1: Slim 1-Row R-Ruler --- */
@@ -1347,7 +1406,12 @@ button:active:not(:disabled) {
   font-size: 10.5px;
   display: flex;
   justify-content: space-between;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+}
+
+.lg-tp {
+  color: var(--green);
 }
 
 .lg-risk {

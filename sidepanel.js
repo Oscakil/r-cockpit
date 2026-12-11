@@ -38,6 +38,15 @@
       stopSingle: "止损价",
       stopSplit: "统一止损价",
       stopPlaceholder: "输入止损价（支持滚轮/↑↓微调）",
+      tpLabel: "止盈价",
+      tpOptTag: "可选",
+      tpPlaceholder: "可选 · 手输或点 R 倍数",
+      tpClearTitle: "清除止盈",
+      tpWrongSide: "方向反了",
+      tpWrongSideHint: "止盈须在入场价盈利侧（不影响定仓）",
+      tpFeeExceedHint: "止盈过近，扣除往返费后预期净亏",
+      tpNeedStopToast: "请先设置有效止损价，再点 R 倍数填入止盈",
+      netProfitPrefix: "净赚",
       riskSingle: "最大亏损 (U)",
       riskSplit: "总最大亏损 (U)",
       legs2: "2 档",
@@ -95,6 +104,15 @@
       stopSingle: "Stop Loss",
       stopSplit: "Unified Stop Loss",
       stopPlaceholder: "Stop price (scroll / ↑↓ nudge)",
+      tpLabel: "Take Profit",
+      tpOptTag: "opt",
+      tpPlaceholder: "Optional · price or R chip",
+      tpClearTitle: "Clear take profit",
+      tpWrongSide: "Wrong side",
+      tpWrongSideHint: "TP must be on profit side (skipped)",
+      tpFeeExceedHint: "TP too tight — fees exceed profit",
+      tpNeedStopToast: "Set a valid stop-loss first to fill TP by R",
+      netProfitPrefix: "Net",
       riskSingle: "Max Loss (USDT)",
       riskSplit: "Total Max Loss (USDT)",
       legs2: "2 Legs",
@@ -185,6 +203,7 @@
     klLoading: null,
     klRetryAt: 0,
     stopSource: null,
+    tpSource: null,
     sliderTicks: [],
   };
 
@@ -222,6 +241,13 @@
   const stopHint = $("stopHint");
   const stopInput = $("stopInput");
   const stopPctTag = $("stopPctTag");
+  const tpLabel = $("tpLabel");
+  const tpOptTag = $("tpOptTag");
+  const tpRBtns = Array.from(document.querySelectorAll("[data-tpr]"));
+  const clearTpBtn = $("clearTpBtn");
+  const tpInput = $("tpInput");
+  const tpMetaTag = $("tpMetaTag");
+  const tpHint = $("tpHint");
   const slSlider = $("slSlider");
   const riskLabel = $("riskLabel");
   const riskInput = $("riskInput");
@@ -451,6 +477,18 @@
     entryInput.placeholder = t("entryPlaceholder");
     $("useLiveEntry").textContent = t("liveChip");
     stopInput.placeholder = t("stopPlaceholder");
+    tpLabel.textContent = t("tpLabel");
+    tpOptTag.textContent = t("tpOptTag");
+    tpInput.placeholder = t("tpPlaceholder");
+    clearTpBtn.title = t("tpClearTitle");
+    clearTpBtn.setAttribute("aria-label", t("tpClearTitle"));
+    tpRBtns.forEach((btn) => {
+      const r = btn.dataset.tpr;
+      btn.title =
+        prefs.lang === "en"
+          ? `Fill ${r}R net-of-fee TP (click again to clear)`
+          : `按净盈亏比 ${r}R 填入止盈（再点清除）`;
+    });
     $("chipLegs2").textContent = t("legs2");
     $("chipLegs3").textContent = t("legs3");
     $("chipEven").textContent = t("even");
@@ -578,9 +616,11 @@
     if (symChanged) {
       runtime.entryInputTouched = false;
       runtime.stopSource = null;
+      runtime.tpSource = null;
       runtime.klRetryAt = 0;
       entryInput.value = runtime.livePrice > 0 ? String(runtime.livePrice) : "";
       stopInput.value = "";
+      tpInput.value = "";
       legInputs.forEach((inp) => (inp.value = ""));
       runtime.splitFilledFlags = [false, false, false];
       if (runtime.locked) {
@@ -739,7 +779,50 @@
     geoWrap.classList.toggle("short", plan.side === "SHORT");
     geoSlTxt.textContent = `SL ${formatCompactPrice(plan.stopPrice)}`;
     geoEnTxt.textContent = `${formatCompactPrice(plan.entryPrice)}`;
-    geoR3Txt.textContent = `3R ${formatCompactPrice(plan.r3Price)}`;
+    geoR3Txt.textContent = plan.takeProfit?.valid
+      ? `TP ${plan.takeProfit.netRR}R ${formatCompactPrice(plan.takeProfit.tpPrice)}`
+      : `3R ${formatCompactPrice(plan.r3Price)}`;
+  }
+
+  function updateTakeProfitUi(plan) {
+    const hasRaw = tpInput.value.trim().length > 0;
+    clearTpBtn.classList.toggle("hidden", !hasRaw);
+    tpRBtns.forEach((btn) => {
+      btn.classList.toggle("src-active", hasRaw && runtime.tpSource === `r:${btn.dataset.tpr}`);
+    });
+
+    const tp = plan && plan.valid ? plan.takeProfit : null;
+    if (!hasRaw || !tp) {
+      tpMetaTag.className = "input-unit mono";
+      tpMetaTag.textContent = "";
+      tpHint.classList.add("hidden");
+      tpHint.classList.remove("danger");
+      return;
+    }
+
+    if (!tp.valid) {
+      tpMetaTag.className = "input-unit mono short-dist";
+      tpMetaTag.textContent = t("tpWrongSide");
+      tpHint.textContent = `⚠ ${t("tpWrongSideHint")}`;
+      tpHint.classList.add("danger");
+      tpHint.classList.remove("hidden");
+      return;
+    }
+
+    const isLong = plan.side === "LONG";
+    const colorCls =
+      tp.netProfitUsdt <= 0 ? "short-dist" : tp.netRR >= 1.5 ? "long-dist" : "warn-dist";
+    tpMetaTag.className = `input-unit mono ${colorCls}`;
+    tpMetaTag.textContent = `${isLong ? "+" : "-"}${tp.tpDistPct}% · ${tp.netRR}R`;
+
+    if (tp.netProfitUsdt <= 0) {
+      tpHint.textContent = `⚠ ${t("tpFeeExceedHint")}`;
+      tpHint.classList.remove("danger");
+      tpHint.classList.remove("hidden");
+    } else {
+      tpHint.classList.add("hidden");
+      tpHint.classList.remove("danger");
+    }
   }
 
   function updateLockVisuals() {
@@ -774,8 +857,11 @@
 
     const amtLabel =
       runtime.binanceUnit === "USDT" ? `${plan.notionalUsdt} USDT` : `${plan.qty} ${runtime.baseAsset}`;
+    const hasTp = Boolean(plan.takeProfit?.valid);
     lockBtn.textContent =
-      prefs.lang === "en" ? `⚡ Lock & Sync · ${amtLabel} + SL` : `⚡ 锁定联动 · ${amtLabel} + 止损`;
+      prefs.lang === "en"
+        ? `⚡ Lock & Sync · ${amtLabel} + ${hasTp ? "TP/SL" : "SL"}`
+        : `⚡ 锁定联动 · ${amtLabel} + ${hasTp ? "止盈/止损" : "止损"}`;
     lockSubTxt.textContent = t("hintIdle");
     lastSyncQtyTxt.textContent = "";
   }
@@ -794,7 +880,8 @@
     if (!plan || !plan.valid) return null;
     if (!isInitial && !runtime.locked) return null;
 
-    const sig = `${prefs.orderType}|${plan.entryPrice}|${plan.qty}|${plan.notionalUsdt}|${plan.stopPrice}|${runtime.binanceUnit}`;
+    const tpPrice = plan.takeProfit?.valid ? plan.takeProfit.tpPrice : 0;
+    const sig = `${prefs.orderType}|${plan.entryPrice}|${plan.qty}|${plan.notionalUsdt}|${plan.stopPrice}|${tpPrice}|${runtime.binanceUnit}`;
     if (!isInitial && sig === runtime.lastSyncSignature) return null;
     if (runtime.syncing && !isInitial) return null;
 
@@ -808,10 +895,12 @@
           qty: plan.qty,
           notionalUsdt: plan.notionalUsdt,
           stopPrice: plan.stopPrice,
+          takeProfitPrice: tpPrice,
           switchTab: Boolean(switchTab),
           locked: true,
           isInitial: Boolean(isInitial),
           ensureSl: Boolean(isInitial),
+          ensureTp: Boolean(isInitial && tpPrice > 0),
         },
       });
       if (resp && resp.ok) {
@@ -1149,6 +1238,7 @@
   function recalculateCore() {
     const rules = runtime.exchangeRules[runtime.symbol] || {};
     const stopVal = parseCleanNumber(stopInput.value);
+    const tpVal = parseCleanNumber(tpInput.value);
     const riskVal = parseCleanNumber(riskInput.value);
 
     if (prefs.mode === "single") {
@@ -1167,6 +1257,7 @@
       const plan = window.RCockpitEngine.calculatePlan({
         entryPrice: entryVal,
         stopPrice: stopVal,
+        takeProfitPrice: tpVal > 0 ? tpVal : 0,
         maxLossUsdt: riskVal,
         feeBufferRate: 0.0012,
         priceStep: rules.priceStep,
@@ -1185,6 +1276,7 @@
         sumSub.textContent = t("feeSubDefault");
         outQty.textContent = "--";
         runtime.lastDisplayedQty = "";
+        updateTakeProfitUi(null);
         updateTradeGeometry(null);
         updateRRuler(null);
         if (runtime.locked) {
@@ -1200,8 +1292,11 @@
       stopPctTag.className = `input-unit mono ${plan.side === "LONG" ? "long-dist" : "short-dist"}`;
       stopPctTag.textContent = `${plan.side === "LONG" ? "-" : "+"}${plan.stopDistPct}%`;
 
+      const tpSub = plan.takeProfit?.valid
+        ? ` · ${t("netProfitPrefix")} ${plan.takeProfit.netProfitUsdt >= 0 ? "+" : ""}${plan.takeProfit.netProfitUsdt} U`
+        : "";
       sumLeft.textContent = `${t("notionalPrefix")} ${plan.notionalUsdt.toLocaleString("en-US")} U`;
-      sumSub.textContent = `${t("realLossPrefix")} -${plan.actualRiskUsdt} U`;
+      sumSub.textContent = `${t("realLossPrefix")} -${plan.actualRiskUsdt} U${tpSub}`;
 
       const nextQtyText = `${plan.qty} ${runtime.baseAsset}`;
       if (runtime.lastDisplayedQty && runtime.lastDisplayedQty !== nextQtyText) {
@@ -1214,6 +1309,7 @@
       runtime.lastDisplayedQty = nextQtyText;
       outQty.textContent = nextQtyText;
 
+      updateTakeProfitUi(plan);
       updateTradeGeometry(plan);
       updateRRuler(plan);
       updateLockVisuals();
@@ -1238,6 +1334,7 @@
     const splitPlan = window.RCockpitEngine.calculateSplitPlan({
       legs: legsPayload,
       stopPrice: stopVal,
+      takeProfitPrice: tpVal > 0 ? tpVal : 0,
       maxLossUsdt: riskVal,
       feeBufferRate: 0.0012,
       priceStep: rules.priceStep,
@@ -1257,6 +1354,7 @@
         legFillBtns[i].disabled = true;
       }
       splitSummary.innerHTML = `<span>${splitPlan.reason || t("splitFillPrompt")}</span><strong class="mono">--</strong>`;
+      updateTakeProfitUi(null);
       updateRRuler(null);
       return;
     }
@@ -1280,10 +1378,12 @@
       }
     }
 
+    const splitTpSub = splitPlan.takeProfit?.valid ? ` · ${splitPlan.takeProfit.netRR}R` : "";
     splitSummary.innerHTML = `
-      <span>${t("avgWord")} <strong class="mono">${formatPrice(splitPlan.avgEntryPrice)}</strong> · ${t("totalLossWord")} <strong class="mono">${splitPlan.totalActualRiskUsdt} U</strong></span>
+      <span>${t("avgWord")} <strong class="mono">${formatPrice(splitPlan.avgEntryPrice)}</strong> · ${t("totalLossWord")} <strong class="mono">${splitPlan.totalActualRiskUsdt} U</strong>${splitTpSub}</span>
       <strong class="mono">${splitPlan.totalQty} ${runtime.baseAsset}</strong>
     `;
+    updateTakeProfitUi(splitPlan);
     updateRRuler(splitPlan);
   }
 
@@ -1336,6 +1436,10 @@
   });
   attachNudge(stopInput, priceNudgeStep, () => {
     runtime.stopSource = null;
+    recalculate();
+  });
+  attachNudge(tpInput, priceNudgeStep, () => {
+    runtime.tpSource = null;
     recalculate();
   });
   attachNudge(riskInput, () => 50, () => {
@@ -1399,7 +1503,7 @@
             </div>
             <div class="lg-detail mono">
               <span>${item.qty} ${item.baseAsset} @ ${formatPrice(item.entryPrice)}</span>
-              <span>${t("slWord")} ${formatPrice(item.stopPrice)}</span>
+              <span>${t("slWord")} ${formatPrice(item.stopPrice)}${Number(item.tpPrice) > 0 ? ` · <span class="lg-tp">TP ${formatPrice(item.tpPrice)}</span>` : ""}</span>
             </div>
           </div>
         `;
@@ -1423,6 +1527,12 @@
       stopPrice: entry.stopPrice,
       riskUsdt: entry.riskUsdt,
     };
+    if (Number(entry.tpPrice) > 0) {
+      item.tpPrice = Number(entry.tpPrice);
+      if (Number.isFinite(Number(entry.netRR))) {
+        item.netRR = Number(entry.netRR);
+      }
+    }
     runtime.ledger.unshift(item);
     if (runtime.ledger.length > 100) runtime.ledger = runtime.ledger.slice(0, 100);
     saveStorage(LEDGER_KEY, runtime.ledger);
@@ -1494,6 +1604,14 @@
     } else {
       runtime.stopSource = null;
     }
+    const tp = parseCleanNumber(tpInput.value);
+    if (tp > 0) {
+      const mirroredTp = Math.max(step, window.RCockpitEngine.roundToStep(entry + (entry - tp), step));
+      tpInput.value = String(mirroredTp);
+      if (!(runtime.tpSource && runtime.tpSource.startsWith("r:"))) {
+        runtime.tpSource = null;
+      }
+    }
     recalculate();
     showToast(
       prefs.lang === "en"
@@ -1518,6 +1636,13 @@
       }
     }
     stopInput.value = String(Math.max(step, window.RCockpitEngine.roundToStep(base + (base - stop), step)));
+    const tp = parseCleanNumber(tpInput.value);
+    if (tp > 0) {
+      tpInput.value = String(Math.max(step, window.RCockpitEngine.roundToStep(base + (base - tp), step)));
+      if (!(runtime.tpSource && runtime.tpSource.startsWith("r:"))) {
+        runtime.tpSource = null;
+      }
+    }
     runtime.splitFilledFlags = [false, false, false];
     runtime.stopSource = null;
     recalculate();
@@ -1693,6 +1818,79 @@
     recalculate();
   };
 
+  tpInput.oninput = () => {
+    runtime.tpSource = null;
+    recalculate();
+  };
+
+  clearTpBtn.onclick = () => {
+    tpInput.value = "";
+    runtime.tpSource = null;
+    recalculate();
+  };
+
+  tpRBtns.forEach((btn) => {
+    btn.onclick = () => {
+      const multStr = btn.dataset.tpr;
+      const src = `r:${multStr}`;
+      if (runtime.tpSource === src && tpInput.value.trim() !== "") {
+        tpInput.value = "";
+        runtime.tpSource = null;
+        recalculate();
+        return;
+      }
+      const plan = prefs.mode === "split" ? runtime.latestSplitPlan : runtime.latestSinglePlan;
+      if (!plan || !plan.valid) {
+        showToast(t("tpNeedStopToast"), true);
+        return;
+      }
+      const entryRef =
+        prefs.mode === "split" ? plan.avgEntryPrice : parseCleanNumber(entryInput.value) || plan.entryPrice;
+      const stopRef = parseCleanNumber(stopInput.value) || plan.stopPrice;
+      const tpPrice = window.RCockpitEngine.computeRPrice(
+        entryRef,
+        stopRef,
+        plan.side,
+        Number(multStr),
+        FEE_RATE,
+        plan.priceStep
+      );
+      if (!(tpPrice > 0)) return;
+      tpInput.value = String(tpPrice);
+      runtime.tpSource = src;
+      recalculate();
+      flashChip(btn);
+    };
+  });
+
+  function handleMissingTpSlInputs(resp, stopPrice, tpPrice) {
+    const missingSl = !resp.hasSlInput;
+    const missingTp = tpPrice > 0 && !resp.hasTpInput;
+    const en = prefs.lang === "en";
+    if (missingSl && missingTp) {
+      navigator.clipboard?.writeText(`TP ${tpPrice} / SL ${stopPrice}`).catch(() => {});
+      return {
+        missing: true,
+        suffix: en ? " (TP & SL inputs missing — copied)" : "（未检测到止盈/止损框，已复制 TP/SL）",
+      };
+    }
+    if (missingTp) {
+      navigator.clipboard?.writeText(String(tpPrice)).catch(() => {});
+      return {
+        missing: true,
+        suffix: en ? " (TP input missing — copied)" : "（未检测到止盈框，止盈价已复制）",
+      };
+    }
+    if (missingSl) {
+      navigator.clipboard?.writeText(String(stopPrice)).catch(() => {});
+      return {
+        missing: true,
+        suffix: en ? " (SL copied)" : "（未检测到止损框，止损价已复制）",
+      };
+    }
+    return { missing: false, suffix: "" };
+  }
+
   outQty.onclick = () => {
     if (!runtime.latestSinglePlan?.valid) return;
     copyText(runtime.latestSinglePlan.qty, prefs.lang === "en" ? "Qty" : "开仓量", outQty);
@@ -1728,16 +1926,13 @@
       return;
     }
 
-    const slWarn = !resp.hasSlInput
-      ? prefs.lang === "en"
-        ? " (SL copied)"
-        : "（未检测到止损框，止损价已复制）"
-      : "";
-    if (!resp.hasSlInput) navigator.clipboard?.writeText(String(plan.stopPrice)).catch(() => {});
+    const tpPrice = plan.takeProfit?.valid ? plan.takeProfit.tpPrice : 0;
+    const fb = handleMissingTpSlInputs(resp, plan.stopPrice, tpPrice);
     showToast(
       prefs.lang === "en"
-        ? `🔒 Locked & live syncing with Binance${slWarn}`
-        : `🔒 已锁定联动币安 · 现价/参数变动自动同步${slWarn}`
+        ? `🔒 Locked & live syncing with Binance${fb.suffix}`
+        : `🔒 已锁定联动币安 · 现价/参数变动自动同步${fb.suffix}`,
+      fb.missing
     );
   }
 
@@ -1751,7 +1946,7 @@
       return;
     }
     if (e.key === "Enter" && prefs.mode === "single") {
-      if (e.target === stopInput || e.target === riskInput || e.target === entryInput) {
+      if (e.target === stopInput || e.target === tpInput || e.target === riskInput || e.target === entryInput) {
         e.preventDefault();
         toggleLockSync();
       }
@@ -1827,6 +2022,7 @@
         return;
       }
 
+      const tpPrice = splitPlan.takeProfit?.valid ? splitPlan.takeProfit.tpPrice : 0;
       const resp = await sendToTab(runtime.activeTabId, {
         type: "RC_SYNC",
         payload: {
@@ -1835,10 +2031,12 @@
           qty: leg.qty,
           notionalUsdt: leg.notionalUsdt,
           stopPrice: splitPlan.stopPrice,
+          takeProfitPrice: tpPrice,
           switchTab: true,
           locked: false,
           isInitial: true,
           ensureSl: true,
+          ensureTp: Boolean(tpPrice > 0),
           flash: true,
         },
       });
@@ -1846,10 +2044,13 @@
       if (resp && resp.ok) {
         runtime.splitFilledFlags[idx] = true;
         recalculate();
+        const tpLabel = tpPrice > 0 ? ` · TP ${tpPrice}` : "";
+        const fb = handleMissingTpSlInputs(resp, splitPlan.stopPrice, tpPrice);
         showToast(
           prefs.lang === "en"
-            ? `✅ Leg ${idx + 1} filled: ${leg.entryPrice} · ${leg.qty} ${runtime.baseAsset} · SL ${splitPlan.stopPrice}`
-            : `✅ 第 ${idx + 1} 档已填入：限价 ${leg.entryPrice} · ${leg.qty} ${runtime.baseAsset} · SL ${splitPlan.stopPrice}`
+            ? `✅ Leg ${idx + 1} filled: ${leg.entryPrice} · ${leg.qty} ${runtime.baseAsset} · SL ${splitPlan.stopPrice}${tpLabel}${fb.suffix}`
+            : `✅ 第 ${idx + 1} 档已填入：限价 ${leg.entryPrice} · ${leg.qty} ${runtime.baseAsset} · SL ${splitPlan.stopPrice}${tpLabel}${fb.suffix}`,
+          fb.missing
         );
       } else {
         showToast(prefs.lang === "en" ? "Fill failed — open Binance Futures tab" : "填入失败，请确认当前页是币安合约页", true);
@@ -1895,6 +2096,8 @@
         qty: sp.totalQty,
         entryPrice: sp.avgEntryPrice,
         stopPrice: sp.stopPrice,
+        tpPrice: sp.takeProfit?.valid ? sp.takeProfit.tpPrice : undefined,
+        netRR: sp.takeProfit?.valid ? sp.takeProfit.netRR : undefined,
         riskUsdt: sp.totalActualRiskUsdt,
       });
       showToast(
@@ -1913,6 +2116,8 @@
       qty: p.qty,
       entryPrice: p.entryPrice,
       stopPrice: p.stopPrice,
+      tpPrice: p.takeProfit?.valid ? p.takeProfit.tpPrice : undefined,
+      netRR: p.takeProfit?.valid ? p.takeProfit.netRR : undefined,
       riskUsdt: p.actualRiskUsdt,
     });
     showToast(
@@ -1932,10 +2137,11 @@
     const total = Math.round(rows.reduce((a, b) => a + (Number(b.riskUsdt) || 0), 0));
     const lines = [
       `R-Cockpit 风控账本 (${today}) · ${rows.length} 笔 · 预设风险 ${total}/${prefs.dailyRiskCap} U`,
-      ...rows.map(
-        (r) =>
-          `- ${r.timeStr} | ${r.symbol} ${r.side} | ${r.qty} ${r.baseAsset} @ ${r.entryPrice} | SL ${r.stopPrice} | -${Math.round(r.riskUsdt)} U`
-      ),
+      ...rows.map((r) => {
+        const tpMd =
+          Number(r.tpPrice) > 0 ? ` | TP ${r.tpPrice}${r.netRR !== undefined ? ` (${r.netRR}R)` : ""}` : "";
+        return `- ${r.timeStr} | ${r.symbol} ${r.side} | ${r.qty} ${r.baseAsset} @ ${r.entryPrice} | SL ${r.stopPrice}${tpMd} | -${Math.round(r.riskUsdt)} U`;
+      }),
     ];
     copyText(lines.join("\n"), prefs.lang === "en" ? "Markdown Ledger" : "今日复盘流水");
   };
@@ -1983,6 +2189,8 @@
               qty: plan.qty,
               entryPrice: plan.entryPrice,
               stopPrice: plan.stopPrice,
+              tpPrice: plan.takeProfit?.valid ? plan.takeProfit.tpPrice : undefined,
+              netRR: plan.takeProfit?.valid ? plan.takeProfit.netRR : undefined,
               riskUsdt: plan.actualRiskUsdt,
             });
           }

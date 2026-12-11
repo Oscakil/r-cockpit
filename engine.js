@@ -65,25 +65,66 @@
     return getShanghaiTimeParts(nowDate).hour;
   }
 
-  function computeRTargets(entry, stop, side, feeRate, priceStep) {
-    const rawDiff = Math.abs(entry - stop);
-    const feePerUnit = ((entry + stop) / 2) * feeRate;
+  function computeRPrice(entry, stop, side, mult, feeRate = 0.0012, priceStep) {
+    const e = Number(entry);
+    const s = Number(stop);
+    const m = Number(mult);
+    const fr = feeRate !== undefined ? Number(feeRate) : 0.0012;
+    if (!(e > 0) || !(s > 0) || e === s || !Number.isFinite(m)) return 0;
+    const step = Number(priceStep) > 0 ? Number(priceStep) : inferPriceStep(e);
+    const rawDiff = Math.abs(e - s);
+    const feePerUnit = ((e + s) / 2) * fr;
     const lossPerUnit = rawDiff + feePerUnit;
-    const calc = (mult) => {
-      // Price where net profit after round-trip fee = mult * (actual risk per unit)
-      const grossMove = mult * lossPerUnit + feePerUnit;
-      const raw = side === "LONG" ? entry + grossMove : Math.max(priceStep, entry - grossMove);
-      return roundToStep(raw, priceStep);
-    };
-    const breakeven = roundToStep(
-      side === "LONG" ? entry + feePerUnit : Math.max(priceStep, entry - feePerUnit),
-      priceStep
-    );
+    // Price where net profit after round-trip fee = mult * (actual risk per unit)
+    const grossMove = m * lossPerUnit + feePerUnit;
+    const raw = side === "LONG" ? e + grossMove : Math.max(step, e - grossMove);
+    return roundToStep(raw, step);
+  }
+
+  function computeRTargets(entry, stop, side, feeRate, priceStep) {
     return {
-      breakevenPrice: breakeven,
-      r1Price: calc(1),
-      r2Price: calc(2),
-      r3Price: calc(3),
+      breakevenPrice: computeRPrice(entry, stop, side, 0, feeRate, priceStep),
+      r1Price: computeRPrice(entry, stop, side, 1, feeRate, priceStep),
+      r2Price: computeRPrice(entry, stop, side, 2, feeRate, priceStep),
+      r3Price: computeRPrice(entry, stop, side, 3, feeRate, priceStep),
+    };
+  }
+
+  /**
+   * Evaluate an optional take-profit price against an entry and actual risk budget.
+   * Returns null when empty / <= 0 / NaN; never invalidates the parent sizing plan.
+   */
+  function evaluateTakeProfit({ entry, stop, takeProfit, side, qty, feeRate = 0.0012, priceStep, actualRiskUsdt } = {}) {
+    const e = Number(entry);
+    const tpRaw = Number(takeProfit);
+    if (!(e > 0) || !(tpRaw > 0) || !Number.isFinite(tpRaw)) return null;
+    const resolvedSide = side === "LONG" || side === "SHORT" ? side : Number(stop) > e ? "SHORT" : "LONG";
+    if ((resolvedSide === "LONG" && tpRaw <= e) || (resolvedSide === "SHORT" && tpRaw >= e)) {
+      return { valid: false, reason: "止盈价须在入场价盈利侧", code: "WRONG_SIDE" };
+    }
+    const step = Number(priceStep) > 0 ? Number(priceStep) : inferPriceStep(e);
+    const tpPrice = roundToStep(tpRaw, step);
+    if (tpPrice === roundToStep(e, step)) {
+      return { valid: false, reason: "止盈价须在入场价盈利侧", code: "WRONG_SIDE" };
+    }
+    const q = Math.max(0, Number(qty) || 0);
+    const fr = feeRate !== undefined ? Number(feeRate) : 0.0012;
+    const risk = Number(actualRiskUsdt) || 0;
+    const rawProfitDiff = Math.abs(tpRaw - e);
+    const tpFeePerUnit = ((e + tpRaw) / 2) * fr;
+    const tpDistPct = Number(((rawProfitDiff / e) * 100).toFixed(2));
+    const grossProfitUsdt = Number((q * rawProfitDiff).toFixed(2));
+    const estTpFeeUsdt = Number((q * tpFeePerUnit).toFixed(2));
+    const netProfitUsdt = Number((q * (rawProfitDiff - tpFeePerUnit)).toFixed(2));
+    const netRR = risk > 0 ? Number((netProfitUsdt / risk).toFixed(2)) : 0;
+    return {
+      valid: true,
+      tpPrice,
+      tpDistPct,
+      grossProfitUsdt,
+      estTpFeeUsdt,
+      netProfitUsdt,
+      netRR,
     };
   }
 
@@ -135,6 +176,16 @@
     const estFeeUsdt = Number((qty * feePerUnit).toFixed(2));
     const actualRiskUsdt = Number((qty * lossPerUnit).toFixed(2));
     const rTargets = computeRTargets(entry, stop, side, feeRate, priceStep);
+    const takeProfit = evaluateTakeProfit({
+      entry,
+      stop,
+      takeProfit: p.takeProfitPrice,
+      side,
+      qty,
+      feeRate,
+      priceStep,
+      actualRiskUsdt,
+    });
 
     return {
       valid: true,
@@ -151,6 +202,7 @@
       r2Price: rTargets.r2Price,
       r3Price: rTargets.r3Price,
       oneRPrice: rTargets.r1Price,
+      takeProfit,
       priceStep,
       qtyStep,
       minQty,
@@ -260,6 +312,17 @@
     const avgEntryPrice = roundToStep(totalNotional / totalQty, priceStep);
     const avgStopDistPct = Number(((Math.abs(avgEntryPrice - stop) / avgEntryPrice) * 100).toFixed(2));
     const rTargets = computeRTargets(avgEntryPrice, stop, side, feeRate, priceStep);
+    const totalActualRiskUsdt = Number(totalRisk.toFixed(2));
+    const takeProfit = evaluateTakeProfit({
+      entry: avgEntryPrice,
+      stop,
+      takeProfit: p.takeProfitPrice,
+      side,
+      qty: totalQty,
+      feeRate,
+      priceStep,
+      actualRiskUsdt: totalActualRiskUsdt,
+    });
 
     return {
       valid: true,
@@ -268,13 +331,14 @@
       legs: legsOut,
       totalQty,
       totalNotionalUsdt: Number(totalNotional.toFixed(2)),
-      totalActualRiskUsdt: Number(totalRisk.toFixed(2)),
+      totalActualRiskUsdt,
       avgEntryPrice,
       avgStopDistPct,
       breakevenPrice: rTargets.breakevenPrice,
       r1Price: rTargets.r1Price,
       r2Price: rTargets.r2Price,
       r3Price: rTargets.r3Price,
+      takeProfit,
       priceStep,
       qtyStep,
       minQty,
@@ -384,7 +448,9 @@
     findStructureStop,
     calculatePlan,
     calculateSplitPlan,
+    computeRPrice,
     computeRTargets,
+    evaluateTakeProfit,
     floorToStep,
     roundToStep,
     inferPriceStep,

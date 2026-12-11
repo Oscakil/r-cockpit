@@ -16,6 +16,7 @@
     lastSymbol: "",
     lastFilledQty: "",
     lastFilledStop: "",
+    lastFilledTp: "",
     lastSnapshotHash: "",
     highlightedBoxes: new Map(), // Element -> prevOutline
     pendingSubmitTimer: null,
@@ -181,6 +182,17 @@
     box.style.outlineOffset = "-1px";
   }
 
+  function clearBoxHighlight(inputEl) {
+    if (!inputEl) return;
+    const box = inputEl.closest(".bn-textField") || inputEl;
+    if (!bridgeState.highlightedBoxes.has(box)) return;
+    try {
+      box.style.outline = bridgeState.highlightedBoxes.get(box);
+      box.style.outlineOffset = "";
+    } catch (_) {}
+    bridgeState.highlightedBoxes.delete(box);
+  }
+
   function clearAllHighlights() {
     for (const [box, prev] of bridgeState.highlightedBoxes.entries()) {
       try {
@@ -252,9 +264,115 @@
     return { ok: true, changed: true };
   }
 
+  const NON_TEXT_INPUT_TYPES = new Set([
+    "checkbox",
+    "radio",
+    "hidden",
+    "range",
+    "button",
+    "submit",
+    "reset",
+    "file",
+    "color",
+    "image",
+  ]);
+  const CORE_ORDER_INPUT_ID_RE = /^limitPrice|^unitAmount|^stopPrice/i;
+  const TPSL_COMBO_RE = /止盈\s*\/\s*止[损損]|止[损損]\s*\/\s*止盈|tp\s*\/\s*sl|sl\s*\/\s*tp/gi;
+  const TP_LABEL_RE = /止盈|take[\s_-]*profit|stop[\s_-]*profit|(?:^|[^a-z])tp[\s_-]*price|(?:^|[^a-z])tp(?:$|[^a-z])/i;
+  const SL_LABEL_RE = /止损|止損|stop[\s_-]*loss|(?:^|[^a-z])sl[\s_-]*price|(?:^|[^a-z])sl(?:$|[^a-z])/i;
+
+  function buildExcludeSet(excludeEls) {
+    const set = new Set();
+    if (!excludeEls) return set;
+    for (const el of excludeEls) {
+      if (el) set.add(el);
+    }
+    return set;
+  }
+
+  function isEditableTextInput(el) {
+    if (!el || el.tagName !== "INPUT" || el.disabled || el.readOnly) return false;
+    const t = (el.getAttribute("type") || "text").toLowerCase();
+    if (NON_TEXT_INPUT_TYPES.has(t)) return false;
+    return t === "text" || t === "number" || el.classList.contains("bn-textField-input");
+  }
+
+  function cleanTpSlText(str) {
+    return String(str || "").replace(TPSL_COMBO_RE, " ");
+  }
+
+  function matchesExclusive(str, selfRe, otherRe) {
+    const cleaned = cleanTpSlText(str);
+    return selfRe.test(cleaned) && !otherRe.test(cleaned);
+  }
+
+  function getAssociatedLabelText(inp, root) {
+    const parts = [];
+    if (inp.id) {
+      const escaped = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(inp.id) : inp.id.replace(/["\\]/g, "\\$&");
+      const lbl = root.querySelector(`label[for="${escaped}"]`) || document.querySelector(`label[for="${escaped}"]`);
+      if (lbl) parts.push(lbl.textContent || "");
+    }
+    const labelledBy = inp.getAttribute("aria-labelledby");
+    if (labelledBy) {
+      for (const id of labelledBy.trim().split(/\s+/)) {
+        const el = document.getElementById(id);
+        if (el) parts.push(el.textContent || "");
+      }
+    }
+    return parts.join(" ");
+  }
+
+  function findFieldInput(panelRoot, directSelector, selfRe, otherRe, excludeEls) {
+    const root = panelRoot || document;
+    const excluded = buildExcludeSet(excludeEls);
+    const isCandidate = (inp) =>
+      Boolean(inp) &&
+      !excluded.has(inp) &&
+      !CORE_ORDER_INPUT_ID_RE.test(inp.id || "") &&
+      isEditableTextInput(inp) &&
+      isDomVisible(inp);
+
+    for (const inp of root.querySelectorAll(directSelector)) {
+      if (!isCandidate(inp)) continue;
+      const idName = cleanTpSlText(`${inp.id || ""} ${inp.name || ""}`);
+      if (!otherRe.test(idName)) return inp;
+    }
+
+    const allInputs = Array.from(root.querySelectorAll("input")).filter(isCandidate);
+
+    for (const inp of allInputs) {
+      const ownMeta = [
+        inp.id,
+        inp.name,
+        inp.placeholder,
+        inp.getAttribute("aria-label"),
+        inp.getAttribute("data-testid"),
+        getAssociatedLabelText(inp, root),
+      ].join(" ");
+      if (matchesExclusive(ownMeta, selfRe, otherRe)) return inp;
+    }
+
+    // Walk up only while the container wraps this single visible editable input so sibling TP/SL never bleed together
+    for (const inp of allInputs) {
+      let cur = inp.closest(".bn-textField") || inp.parentElement;
+      for (let depth = 0; depth < 3 && cur && cur !== root && cur !== document.body && cur !== document.documentElement; depth++) {
+        const visibleInputs = Array.from(cur.querySelectorAll("input")).filter(
+          (el) => isEditableTextInput(el) && isDomVisible(el)
+        );
+        if (visibleInputs.length !== 1 || visibleInputs[0] !== inp) break;
+        if (matchesExclusive(cur.textContent || "", selfRe, otherRe)) return inp;
+        cur = cur.parentElement;
+      }
+    }
+
+    return null;
+  }
+
   async function ensureTpSlChecked(panelRoot) {
     const existingSl = findSlInput(panelRoot);
-    if (isDomVisible(existingSl)) return true;
+    const existingTp = findTpInput(panelRoot, [existingSl]);
+    if (isDomVisible(existingSl) || isDomVisible(existingTp)) return true;
 
     const candidates = Array.from(
       panelRoot.querySelectorAll('label, [role="checkbox"], .bn-checkbox, span, div')
@@ -278,28 +396,34 @@
     return false;
   }
 
-  function findSlInput(panelRoot) {
-    let slInput = panelRoot.querySelector(
-      'input[id^="stopLoss"], input[id*="stopLoss" i], input[name*="stopLoss" i], input[data-rcockpit="sl"]'
+  function findSlInput(panelRoot, excludeEls) {
+    return findFieldInput(
+      panelRoot,
+      'input[id^="stopLoss"], input[id*="stopLoss" i], input[name*="stopLoss" i], input[id*="slPrice" i], input[name*="slPrice" i], input[data-rcockpit="sl"]',
+      SL_LABEL_RE,
+      TP_LABEL_RE,
+      excludeEls
     );
-    if (slInput && isDomVisible(slInput)) return slInput;
+  }
 
-    const allInputs = Array.from(panelRoot.querySelectorAll('input[type="text"], input.bn-textField-input')).filter(
-      (inp) => !/^limitPrice|^unitAmount|^stopPrice|^takeProfit/i.test(inp.id || "") && isDomVisible(inp)
+  function findTpInput(panelRoot, excludeEls) {
+    return findFieldInput(
+      panelRoot,
+      'input[id^="takeProfit"], input[id*="takeProfit" i], input[name*="takeProfit" i], input[id*="stopProfit" i], input[name*="stopProfit" i], input[id*="tpPrice" i], input[name*="tpPrice" i], input[data-rcockpit="tp"]',
+      TP_LABEL_RE,
+      SL_LABEL_RE,
+      excludeEls
     );
-    for (const inp of allInputs) {
-      const wrapper = inp.closest(".bn-textField")?.parentElement || inp.parentElement?.parentElement;
-      const context = ((inp.placeholder || "") + " " + (wrapper?.textContent || "")).toLowerCase();
-      if (/止损|止損|stop\s*loss|\bsl\b/.test(context)) return inp;
-    }
-    return null;
   }
 
   async function handleSyncCommand(cmd) {
-    // cmd: { orderType, entryPrice, qty, notionalUsdt, stopPrice, switchTab, locked, isInitial, flash }
+    // cmd: { orderType, entryPrice, qty, notionalUsdt, stopPrice, takeProfitPrice, ensureSl, ensureTp, switchTab, locked, isInitial, flash }
     if (bridgeState.pausedAfterClick && !cmd.isInitial) {
       return { ok: false, skipped: "paused_after_click" };
     }
+
+    const tpNum = Number(cmd.takeProfitPrice);
+    const hasTpTarget = Number.isFinite(tpNum) && tpNum > 0;
 
     if (typeof cmd.locked === "boolean") {
       bridgeState.locked = cmd.locked;
@@ -311,8 +435,9 @@
         clearAllHighlights();
         bridgeState.lastFilledQty = "";
         bridgeState.lastFilledStop = "";
+        bridgeState.lastFilledTp = "";
         // Only return early if this was a pure unlock command with no fields to fill
-        if (!cmd.qty && !cmd.entryPrice && !cmd.stopPrice) {
+        if (!cmd.qty && !cmd.entryPrice && !cmd.stopPrice && !hasTpTarget) {
           return { ok: true, unlocked: true };
         }
       }
@@ -332,10 +457,11 @@
     const panelRoot = findOrderPanelRoot();
     const unitMode = detectUnit(panelRoot);
     const filled = [];
+    let tpCleared = false;
     const setOpts = { locked: bridgeState.locked, flash: Boolean(cmd.flash), forceWhenFocused: Boolean(cmd.isInitial) };
 
+    const limitInput = document.querySelector('input[id^="limitPrice"]');
     if (cmd.orderType === "limit" && cmd.entryPrice) {
-      const limitInput = document.querySelector('input[id^="limitPrice"]');
       const r = setReactInputSilent(limitInput, cmd.entryPrice, setOpts);
       if (r.ok) filled.push("entry");
     }
@@ -350,25 +476,58 @@
       }
     }
 
-    if (cmd.stopPrice) {
-      if (cmd.isInitial || cmd.ensureSl) {
-        await ensureTpSlChecked(panelRoot);
-      }
-      const slEl = findSlInput(panelRoot);
-      if (slEl) {
-        const r = setReactInputSilent(slEl, cmd.stopPrice, setOpts);
-        if (r.ok) {
-          filled.push("sl");
-          bridgeState.lastFilledStop = normalizeNumStr(cmd.stopPrice);
-        }
+    const baseExclude = [qtyEl, limitInput];
+    if ((cmd.stopPrice && (cmd.isInitial || cmd.ensureSl)) || (hasTpTarget && cmd.isInitial) || cmd.ensureTp) {
+      await ensureTpSlChecked(panelRoot);
+    }
+
+    const tpHintEl = findTpInput(panelRoot, baseExclude);
+    const slEl = findSlInput(panelRoot, [...baseExclude, tpHintEl]);
+    if (cmd.stopPrice && slEl) {
+      const r = setReactInputSilent(slEl, cmd.stopPrice, setOpts);
+      if (r.ok) {
+        filled.push("sl");
+        bridgeState.lastFilledStop = normalizeNumStr(cmd.stopPrice);
       }
     }
 
+    const tpEl = findTpInput(panelRoot, [...baseExclude, slEl]);
+    if (hasTpTarget) {
+      if (tpEl) {
+        const tpStr = normalizeNumStr(cmd.takeProfitPrice);
+        const r = setReactInputSilent(tpEl, tpStr, setOpts);
+        if (r.ok && !r.skippedTyping) {
+          filled.push("tp");
+          bridgeState.lastFilledTp = tpStr;
+        }
+      }
+    } else if (bridgeState.lastFilledTp) {
+      if (tpEl) {
+        if (normalizeNumStr(tpEl.value) === bridgeState.lastFilledTp) {
+          const r = setReactInputSilent(tpEl, "", { locked: false, flash: false, forceWhenFocused: false });
+          if (r.ok && !r.skippedTyping) {
+            clearBoxHighlight(tpEl);
+            bridgeState.lastFilledTp = "";
+            tpCleared = r.changed;
+          }
+        } else {
+          // User edited or cleared Binance's TP input manually; never overwrite it
+          clearBoxHighlight(tpEl);
+          bridgeState.lastFilledTp = "";
+        }
+      } else {
+        bridgeState.lastFilledTp = "";
+      }
+    }
+
+    const finalSlEl = findSlInput(panelRoot, [...baseExclude, tpEl]);
+    const finalTpEl = findTpInput(panelRoot, [...baseExclude, finalSlEl]);
     return {
-      ok: filled.length > 0,
+      ok: filled.length > 0 || tpCleared,
       filled,
       unitMode,
-      hasSlInput: Boolean(findSlInput(panelRoot)),
+      hasSlInput: Boolean(finalSlEl),
+      hasTpInput: Boolean(finalTpEl),
       snapshot: getSnapshot(),
     };
   }
@@ -379,6 +538,7 @@
     bridgeState.pausedAfterClick = false;
     bridgeState.lastFilledQty = "";
     bridgeState.lastFilledStop = "";
+    bridgeState.lastFilledTp = "";
     clearTimeout(bridgeState.pendingSubmitTimer);
     clearAllHighlights();
     pushBridgeEvent({ event: "AUTO_UNLOCK", reason, ...extra });
@@ -463,9 +623,12 @@
   function pollPage() {
     const snap = getSnapshot();
 
-    // 1. Auto-unlock immediately on symbol change so old symbol's SL never leaks
-    if (bridgeState.lastSymbol && snap.symbol !== bridgeState.lastSymbol && bridgeState.locked) {
-      disarmLock("SYMBOL_CHANGED", { confirmed: false, newSymbol: snap.symbol });
+    // 1. Auto-unlock immediately on symbol change so old symbol's SL/TP never leaks
+    if (bridgeState.lastSymbol && snap.symbol !== bridgeState.lastSymbol) {
+      bridgeState.lastFilledTp = "";
+      if (bridgeState.locked) {
+        disarmLock("SYMBOL_CHANGED", { confirmed: false, newSymbol: snap.symbol });
+      }
     }
     bridgeState.lastSymbol = snap.symbol;
 
@@ -504,6 +667,7 @@
         bridgeState.pausedAfterClick = false;
         bridgeState.lastFilledQty = "";
         bridgeState.lastFilledStop = "";
+        bridgeState.lastFilledTp = "";
         clearTimeout(bridgeState.pendingSubmitTimer);
         clearAllHighlights();
         sendResponse({ ok: true });
@@ -513,7 +677,7 @@
   }
 
   // Also expose helper for Playwright E2E testing in isolated world
-  window.__RCockpitBridgeTest = { getSnapshot, handleSyncCommand, disarmLock };
+  window.__RCockpitBridgeTest = { getSnapshot, handleSyncCommand, disarmLock, findSlInput, findTpInput };
 
   setInterval(pollPage, 250);
   pollPage();

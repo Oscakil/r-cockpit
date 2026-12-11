@@ -144,6 +144,27 @@
           <div class="stop-hint hidden" id="stopHint"></div>
         </div>
 
+        <!-- SHARED OPTIONAL TAKE PROFIT -->
+        <div class="field">
+          <div class="field-head">
+            <span class="field-title-group">
+              <span id="tpLabel">止盈价</span>
+              <span class="opt-tag" id="tpOptTag">可选</span>
+            </span>
+            <div class="chips" id="tpRChips">
+              <button class="chip mono" type="button" data-tpr="1.5">1.5R</button>
+              <button class="chip mono" type="button" data-tpr="2">2R</button>
+              <button class="chip mono" type="button" data-tpr="3">3R</button>
+              <button class="chip chip-icon hidden" id="clearTpBtn" type="button" title="清除止盈" aria-label="清除止盈">×</button>
+            </div>
+          </div>
+          <div class="input-box">
+            <input class="mono" id="tpInput" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="可选 · 手输或点 R 倍数" />
+            <span class="input-unit mono" id="tpMetaTag"></span>
+          </div>
+          <div class="stop-hint hidden" id="tpHint"></div>
+        </div>
+
         <!-- SHARED MAX LOSS BUDGET -->
         <div class="field">
           <div class="field-head">
@@ -161,12 +182,12 @@
         <!-- SINGLE MODE RESULT + TRADE GEOMETRY + LOCK CTA -->
         <div id="singleResultWrap" style="display: flex; flex-direction: column; gap: 7px;">
           <div class="result-panel">
-            <div class="result-top">
-              <div class="res-meta">
+            <div class="result-head">
+              <div class="result-top">
                 <span class="res-left" id="sumLeft">输入止损价算仓位</span>
-                <span class="res-sub mono" id="sumSub">内置 0.12% 往返费+滑点</span>
+                <span class="res-right mono" id="outQty" title="点击复制精确开仓量">--</span>
               </div>
-              <span class="res-right mono" id="outQty" title="点击复制精确开仓量">--</span>
+              <span class="res-sub mono" id="sumSub">内置 0.12% 往返费+滑点</span>
             </div>
             <div class="geo-wrap inactive" id="geoWrap">
               <div class="geo-bar">

@@ -3,19 +3,19 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>R-Cockpit v3.1 · Deterministic Risk-Based Position Sizing</title>
+    <title>R-Cockpit v3.2 · Deterministic Risk-Based Position Sizing</title>
     <meta
       name="description"
-      content="Interactive web sandbox for R-Cockpit — a zero-dependency Chrome Native Side Panel extension for deterministic futures position sizing, split-entry scaling, and net-of-fee 1R/2R/3R targets."
+      content="Interactive web sandbox for R-Cockpit v3.2 — a zero-dependency Chrome Native Side Panel extension for deterministic futures position sizing, editable mirrored SL presets, swing structure & ATR stops, optional net-of-fee take-profit, and split-entry scaling."
     />
     <style>
       :root {
         --bg-canvas: #0b0e11;
-        --bg-card: #181a20;
+        --bg-card: #161920;
         --bg-elev: #1e2329;
-        --bg-input: #14171c;
+        --bg-input: #13161b;
         --border: #2b3139;
-        --border-subtle: #22272f;
+        --border-subtle: #20252d;
         --text-main: #eaecef;
         --text-sub: #b7bdc6;
         --text-muted: #848e9c;
@@ -24,7 +24,8 @@
         --green: #0ecb81;
         --green-dim: rgba(14, 203, 129, 0.14);
         --red: #f6465d;
-        --red-dim: rgba(246, 70, 93, 0.14);
+        --red-dim: rgba(246, 70, 93, 0.15);
+        --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
       }
 
       * {
@@ -38,7 +39,8 @@
         min-height: 100%;
         background: var(--bg-canvas);
         color: var(--text-main);
-        font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+        color-scheme: dark;
+        font-family: -apple-system, BlinkMacSystemFont, "Inter", "PingFang SC", "Microsoft YaHei", "Segoe UI", Roboto, sans-serif;
         font-size: 13px;
         line-height: 1.5;
         -webkit-font-smoothing: antialiased;
@@ -49,10 +51,20 @@
         font-variant-numeric: tabular-nums;
       }
 
+      button {
+        font-family: inherit;
+        transition: background-color 0.14s var(--ease-out), border-color 0.14s var(--ease-out),
+          color 0.14s var(--ease-out), transform 0.08s var(--ease-out), box-shadow 0.18s var(--ease-out);
+      }
+
+      button:active:not(:disabled) {
+        transform: scale(0.97);
+      }
+
       .page {
         max-width: 1120px;
         margin: 0 auto;
-        padding: 28px 20px 48px;
+        padding: 24px 20px 44px;
       }
 
       /* Top Nav */
@@ -60,9 +72,9 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 16px;
-        padding-bottom: 20px;
-        margin-bottom: 24px;
+        gap: 14px;
+        padding-bottom: 18px;
+        margin-bottom: 22px;
         border-bottom: 1px solid var(--border-subtle);
         flex-wrap: wrap;
       }
@@ -71,6 +83,7 @@
         display: flex;
         align-items: center;
         gap: 10px;
+        min-width: 0;
       }
 
       .brand-mark {
@@ -84,6 +97,7 @@
         font-weight: 900;
         font-size: 15px;
         letter-spacing: -0.5px;
+        flex-shrink: 0;
       }
 
       .brand-title {
@@ -99,7 +113,8 @@
 
       .badges {
         display: flex;
-        gap: 8px;
+        align-items: center;
+        gap: 7px;
         flex-wrap: wrap;
       }
 
@@ -111,6 +126,7 @@
         background: var(--bg-card);
         border: 1px solid var(--border);
         color: var(--text-sub);
+        white-space: nowrap;
       }
 
       .pill.gold {
@@ -125,24 +141,40 @@
         color: var(--green);
       }
 
+      .pill-link,
+      .pill-btn {
+        text-decoration: none;
+        cursor: pointer;
+      }
+
+      .pill-link:hover,
+      .pill-btn:hover {
+        border-color: var(--gold);
+        color: var(--gold);
+      }
+
       /* Main 2-column layout */
       .workspace {
         display: grid;
-        grid-template-columns: minmax(0, 1.15fr) minmax(340px, 410px);
+        grid-template-columns: minmax(0, 1.12fr) minmax(350px, 412px);
         gap: 24px;
         align-items: start;
       }
 
-      @media (max-width: 900px) {
+      .workspace > * {
+        min-width: 0;
+      }
+
+      @media (max-width: 920px) {
         .workspace {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
         }
       }
 
       /* Left Column */
       .hero h1 {
-        font-size: 28px;
-        line-height: 1.2;
+        font-size: 27px;
+        line-height: 1.22;
         letter-spacing: -0.6px;
         margin-bottom: 10px;
       }
@@ -153,9 +185,9 @@
 
       .hero p {
         color: var(--text-sub);
-        font-size: 14px;
-        margin-bottom: 18px;
-        max-width: 580px;
+        font-size: 13.5px;
+        margin-bottom: 16px;
+        max-width: 590px;
       }
 
       /* Mock Binance Order Ticket */
@@ -164,14 +196,14 @@
         border: 1px solid var(--border);
         border-radius: 12px;
         overflow: hidden;
-        margin-bottom: 18px;
+        margin-bottom: 16px;
       }
 
       .mock-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 10px 14px;
+        padding: 9px 14px;
         background: var(--bg-elev);
         border-bottom: 1px solid var(--border-subtle);
         gap: 10px;
@@ -182,11 +214,13 @@
         display: flex;
         align-items: center;
         gap: 8px;
+        min-width: 0;
       }
 
       .dot-row {
         display: flex;
         gap: 5px;
+        flex-shrink: 0;
       }
 
       .dot-row span {
@@ -217,15 +251,21 @@
       }
 
       .mock-body {
-        padding: 14px;
+        padding: 13px 14px;
         display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 12px;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
       }
 
       @media (max-width: 560px) {
+        .page {
+          padding: 16px 12px 36px;
+        }
+        .hero h1 {
+          font-size: 22px;
+        }
         .mock-body {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
         }
       }
 
@@ -233,31 +273,54 @@
         background: var(--bg-input);
         border: 1px solid var(--border-subtle);
         border-radius: 8px;
-        padding: 10px 12px;
+        padding: 9px 12px;
+        min-width: 0;
         transition: border-color 0.2s, box-shadow 0.2s;
+      }
+
+      .mock-metric.span-2 {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        flex-wrap: wrap;
       }
 
       .mock-metric.synced {
         border-color: rgba(252, 213, 53, 0.55);
-        box-shadow: 0 0 0 1px rgba(252, 213, 53, 0.15);
+        box-shadow: 0 0 0 1px rgba(252, 213, 53, 0.14);
+      }
+
+      .mock-metric.synced-tp {
+        border-color: rgba(14, 203, 129, 0.55);
+        box-shadow: 0 0 0 1px rgba(14, 203, 129, 0.14);
       }
 
       .mock-label {
-        font-size: 11px;
+        font-size: 10.5px;
         color: var(--text-muted);
-        margin-bottom: 4px;
+        margin-bottom: 3px;
         display: flex;
         justify-content: space-between;
+        gap: 8px;
       }
 
       .mock-val {
-        font-size: 15px;
+        font-size: 14.5px;
         font-weight: 700;
         color: var(--text-main);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .mock-val.tp-val {
+        color: var(--green);
       }
 
       .mock-actions {
-        padding: 0 14px 14px;
+        padding: 0 14px 12px;
         display: flex;
         gap: 10px;
         align-items: center;
@@ -269,13 +332,8 @@
         border: none;
         border-radius: 7px;
         font-weight: 700;
-        font-size: 12.5px;
+        font-size: 12px;
         cursor: pointer;
-        transition: opacity 0.15s, transform 0.1s;
-      }
-
-      .mock-order-btn:active {
-        transform: scale(0.99);
       }
 
       .mock-order-btn.long {
@@ -299,17 +357,68 @@
         padding: 0 14px 12px;
       }
 
+      /* Release Highlights */
+      .release-strip {
+        background: var(--bg-card);
+        border: 1px solid rgba(252, 213, 53, 0.25);
+        border-radius: 10px;
+        padding: 11px 13px;
+        margin-bottom: 14px;
+      }
+
+      .release-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-bottom: 6px;
+        flex-wrap: wrap;
+      }
+
+      .release-head h2 {
+        font-size: 12px;
+        font-weight: 700;
+        color: var(--gold);
+        letter-spacing: 0.1px;
+      }
+
+      .release-kbd {
+        font-size: 10.5px;
+        color: var(--text-muted);
+      }
+
+      .release-list {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 5px 14px;
+        list-style: none;
+        font-size: 11.5px;
+        color: var(--text-sub);
+      }
+
+      @media (max-width: 600px) {
+        .release-list {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      .release-list li::before {
+        content: "• ";
+        color: var(--gold);
+        font-weight: 700;
+      }
+
       /* Feature Grid */
       .features {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 12px;
-        margin-bottom: 18px;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 11px;
+        margin-bottom: 14px;
       }
 
       @media (max-width: 640px) {
         .features {
-          grid-template-columns: 1fr;
+          grid-template-columns: minmax(0, 1fr);
         }
       }
 
@@ -317,11 +426,11 @@
         background: var(--bg-card);
         border: 1px solid var(--border-subtle);
         border-radius: 10px;
-        padding: 12px;
+        padding: 11px 12px;
       }
 
       .feat-card h3 {
-        font-size: 12.5px;
+        font-size: 12px;
         font-weight: 700;
         margin-bottom: 4px;
         color: var(--text-main);
@@ -337,19 +446,19 @@
         background: var(--bg-card);
         border: 1px solid var(--border-subtle);
         border-radius: 10px;
-        padding: 13px 14px;
+        padding: 12px 14px;
       }
 
       .install-box h3 {
-        font-size: 12.5px;
+        font-size: 12px;
         font-weight: 700;
-        margin-bottom: 8px;
+        margin-bottom: 7px;
       }
 
       .install-steps {
         display: grid;
-        gap: 5px;
-        font-size: 12px;
+        gap: 4px;
+        font-size: 11.5px;
         color: var(--text-sub);
         padding-left: 16px;
       }
@@ -360,7 +469,7 @@
         padding: 1px 5px;
         border-radius: 4px;
         color: var(--gold);
-        font-size: 11px;
+        font-size: 10.5px;
       }
 
       /* Right Column: Authentic Side Panel Frame */
@@ -368,37 +477,54 @@
         background: var(--bg-canvas);
         border: 1px solid var(--border);
         border-radius: 14px;
-        padding: 11px;
+        padding: 10px;
         box-shadow: 0 18px 42px rgba(0, 0, 0, 0.45);
         display: flex;
         flex-direction: column;
-        gap: 9px;
+        gap: 8px;
+        font-size: 12px;
+        max-width: 100%;
+        min-width: 0;
+        user-select: none;
+      }
+
+      .sidepanel-shell input {
+        user-select: text;
       }
 
       .sp-header {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 8px;
-        padding: 8px 10px;
+        gap: 6px;
+        padding: 7px 9px;
         background: var(--bg-card);
         border: 1px solid var(--border);
         border-radius: 9px;
+        min-width: 0;
       }
 
       .sp-header-left {
         display: flex;
         align-items: center;
-        gap: 7px;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .sp-header-right {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        flex-shrink: 0;
       }
 
       .sym-select {
         background: var(--gold-dim);
         color: var(--gold);
         border: 1px solid rgba(252, 213, 53, 0.3);
-        padding: 3px 6px;
+        padding: 2px 5px;
         border-radius: 5px;
-        font-size: 11.5px;
+        font-size: 11px;
         font-weight: 700;
         cursor: pointer;
         outline: none;
@@ -413,18 +539,33 @@
         font-size: 13.5px;
         font-weight: 700;
         color: var(--text-main);
+        white-space: nowrap;
+        padding: 1px 4px;
+        border-radius: 4px;
+        transition: color 0.2s ease, background-color 0.25s ease;
+      }
+
+      .live-price.tick-up {
+        color: var(--green);
+        background: rgba(14, 203, 129, 0.12);
+      }
+
+      .live-price.tick-down {
+        color: var(--red);
+        background: rgba(246, 70, 93, 0.12);
       }
 
       .conn-badge {
         display: inline-flex;
         align-items: center;
-        gap: 5px;
-        font-size: 11px;
-        padding: 2px 7px;
+        gap: 4px;
+        font-size: 10.5px;
+        padding: 2px 6px;
         border-radius: 999px;
         background: var(--green-dim);
         color: var(--green);
         font-weight: 600;
+        white-space: nowrap;
       }
 
       .conn-dot {
@@ -432,13 +573,31 @@
         height: 6px;
         border-radius: 50%;
         background: var(--green);
+        box-shadow: 0 0 6px rgba(14, 203, 129, 0.8);
+      }
+
+      .lang-btn {
+        background: var(--bg-elev);
+        border: 1px solid var(--border-subtle);
+        color: var(--text-muted);
+        font-size: 10px;
+        font-weight: 700;
+        padding: 2px 6px;
+        border-radius: 4px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+
+      .lang-btn:hover {
+        border-color: var(--gold);
+        color: var(--gold);
       }
 
       /* Mode tabs */
       .mode-tabs {
         display: grid;
         grid-template-columns: 1fr 1fr;
-        gap: 4px;
+        gap: 3px;
         background: var(--bg-card);
         border: 1px solid var(--border);
         border-radius: 8px;
@@ -449,39 +608,46 @@
         border: none;
         background: transparent;
         color: var(--text-muted);
-        padding: 6px 8px;
+        padding: 5.5px 4px;
         border-radius: 6px;
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 600;
         cursor: pointer;
       }
 
+      .mode-tab:hover {
+        color: var(--text-main);
+      }
+
       .mode-tab.active {
         background: var(--bg-elev);
-        color: var(--text-main);
+        color: var(--gold);
+        box-shadow: inset 0 0 0 1px rgba(252, 213, 53, 0.28);
       }
 
       .card {
         background: var(--bg-card);
         border: 1px solid var(--border);
         border-radius: 10px;
-        padding: 11px;
+        padding: 10px;
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 8px;
+        min-width: 0;
       }
 
       .seg-row {
-        display: flex;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        gap: 7px;
         align-items: center;
-        justify-content: space-between;
-        gap: 8px;
       }
 
       .seg-tabs {
-        display: inline-flex;
-        background: var(--bg-input);
-        border: 1px solid var(--border-subtle);
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        background: var(--bg-canvas);
+        border: 1px solid var(--border);
         border-radius: 6px;
         padding: 2px;
       }
@@ -490,7 +656,7 @@
         border: none;
         background: transparent;
         color: var(--text-muted);
-        padding: 4px 10px;
+        padding: 4.5px 0;
         border-radius: 4px;
         font-size: 11.5px;
         font-weight: 600;
@@ -498,152 +664,96 @@
       }
 
       .seg-tab.active {
-        background: var(--bg-elev);
+        background: var(--border);
         color: var(--text-main);
       }
 
       .side-pill {
         font-size: 11px;
         font-weight: 700;
-        padding: 3px 8px;
-        border-radius: 5px;
+        padding: 4px 8px;
+        min-width: 64px;
+        border-radius: 6px;
         border: 1px solid transparent;
         background: var(--bg-elev);
         color: var(--text-muted);
         cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       .side-pill:hover {
         border-color: var(--gold);
       }
 
-      .scrubber-row {
-        display: flex;
-        align-items: center;
-        gap: 7px;
-        margin-top: 2px;
-      }
-
-      .scrubber-edge {
-        font-size: 10px;
-        color: var(--text-muted);
-        min-width: 26px;
-      }
-
-      .sl-slider {
-        flex: 1;
-        accent-color: var(--gold);
-        height: 4px;
-        cursor: pointer;
-      }
-
-      .geo-wrap {
-        margin-top: 6px;
-        padding-top: 6px;
-        border-top: 1px solid var(--border-subtle);
-      }
-
-      .geo-wrap.inactive {
-        opacity: 0.35;
-      }
-
-      .geo-bar {
-        position: relative;
-        height: 6px;
-        border-radius: 999px;
-        overflow: hidden;
-        display: flex;
-        background: var(--bg-elev);
-      }
-
-      .geo-risk {
-        width: 25%;
-        background: var(--red);
-      }
-
-      .geo-reward {
-        width: 75%;
-        background: linear-gradient(90deg, var(--gold) 0%, var(--green) 100%);
-      }
-
-      .geo-entry-pin {
-        position: absolute;
-        left: 25%;
-        top: -1px;
-        bottom: -1px;
-        width: 2px;
-        background: #ffffff;
-      }
-
-      .geo-ticks {
-        display: flex;
-        justify-content: space-between;
-        font-size: 10px;
-        color: var(--text-muted);
-        margin-top: 4px;
-      }
-
-      .geo-ticks .t-sl {
-        color: var(--red);
-      }
-
-      .geo-ticks .t-r3 {
-        color: var(--green);
-      }
-
-      .budget-track {
-        height: 4px;
-        background: var(--bg-input);
-        border-radius: 999px;
-        overflow: hidden;
-        margin-bottom: 8px;
-      }
-
-      .budget-fill {
-        height: 100%;
-        width: 0%;
-        background: var(--green);
-        transition: width 0.25s ease, background 0.25s ease;
-      }
-
-      .pill-link {
-        text-decoration: none;
-        transition: border-color 0.15s, color 0.15s;
-      }
-
-      .pill-link:hover {
-        border-color: var(--gold);
-        color: var(--gold);
-      }
-
       .side-pill.long {
         background: var(--green-dim);
         color: var(--green);
+        border-color: rgba(14, 203, 129, 0.3);
       }
 
       .side-pill.short {
         background: var(--red-dim);
         color: var(--red);
+        border-color: rgba(246, 70, 93, 0.3);
+      }
+
+      .side-pill.bias-hint {
+        color: var(--text-muted);
+        border-color: var(--border-subtle);
+        font-weight: 600;
+      }
+
+      .side-flip {
+        font-size: 10px;
+        opacity: 0.72;
       }
 
       .field {
         display: flex;
         flex-direction: column;
-        gap: 5px;
+        gap: 4px;
+        min-width: 0;
       }
 
       .field-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        font-size: 11.5px;
-        color: var(--text-sub);
+        gap: 5px;
+        font-size: 11px;
+        color: var(--text-muted);
+        min-width: 0;
+      }
+
+      .field-label-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        min-width: 0;
+        white-space: nowrap;
+      }
+
+      .opt-tag {
+        font-size: 9.5px;
+        color: #6b7482;
+        background: var(--bg-canvas);
+        border: 1px solid var(--border-subtle);
+        padding: 0 4px;
+        border-radius: 3px;
+        line-height: 1.45;
       }
 
       .chips {
         display: flex;
-        gap: 4px;
-        flex-wrap: wrap;
+        align-items: center;
+        gap: 3.5px;
+        flex-wrap: nowrap;
+        min-width: 0;
       }
 
       .chip {
@@ -651,35 +761,119 @@
         background: var(--bg-elev);
         color: var(--text-sub);
         border-radius: 4px;
-        padding: 2px 6px;
+        padding: 2px 5.5px;
         font-size: 10.5px;
         font-weight: 600;
         cursor: pointer;
+        white-space: nowrap;
+        line-height: 1.3;
       }
 
       .chip:hover,
-      .chip.active {
+      .chip.active,
+      .chip.src-active {
         border-color: var(--gold);
         color: var(--gold);
         background: var(--gold-dim);
       }
 
+      .chip.pending {
+        opacity: 0.45;
+      }
+
+      .chip.chip-icon {
+        padding: 2px 5px;
+        color: var(--text-muted);
+        font-size: 10px;
+      }
+
+      .chip.chip-icon:hover {
+        color: var(--gold);
+        border-color: var(--gold);
+      }
+
+      .chip.chip-save {
+        padding: 2px 6px;
+        background: var(--gold-dim);
+        border-color: rgba(252, 213, 53, 0.45);
+        color: var(--gold);
+        font-weight: 700;
+      }
+
+      .chip.chip-save:hover {
+        background: var(--gold);
+        color: #181a20;
+      }
+
+      .chip.key-flash {
+        animation: keyFlash 0.32s var(--ease-out);
+      }
+
+      @keyframes keyFlash {
+        0% {
+          box-shadow: 0 0 0 0 rgba(252, 213, 53, 0.55);
+          transform: scale(1.06);
+        }
+        100% {
+          box-shadow: 0 0 0 5px rgba(252, 213, 53, 0);
+          transform: scale(1);
+        }
+      }
+
+      .sl-pct-editor {
+        gap: 3px;
+      }
+
+      .sl-pct-affix {
+        font-size: 10px;
+        color: var(--text-muted);
+        user-select: none;
+      }
+
+      .sl-pct-input {
+        width: 38px;
+        height: 20px;
+        background: var(--bg-elev);
+        border: 1px solid var(--border);
+        border-radius: 4px;
+        color: var(--text-main);
+        font-size: 10.5px;
+        font-weight: 600;
+        text-align: center;
+        padding: 0 3px;
+        outline: none;
+      }
+
+      .sl-pct-input:focus {
+        border-color: var(--gold);
+        box-shadow: 0 0 0 2px rgba(252, 213, 53, 0.12);
+      }
+
       .input-box {
         display: flex;
         align-items: center;
-        background: var(--bg-input);
+        background: var(--bg-elev);
         border: 1px solid var(--border);
         border-radius: 7px;
         padding: 0 9px;
-        height: 34px;
+        height: 33px;
+        min-width: 0;
+        transition: border-color 0.14s ease, box-shadow 0.14s ease;
       }
 
       .input-box:focus-within {
         border-color: var(--gold);
+        box-shadow: 0 0 0 2px rgba(252, 213, 53, 0.1);
+      }
+
+      .input-box.readonly {
+        background: var(--bg-input);
+        opacity: 0.85;
       }
 
       .input-box input {
         flex: 1;
+        width: 100%;
         min-width: 0;
         border: none;
         background: transparent;
@@ -689,15 +883,217 @@
         outline: none;
       }
 
+      .input-box input::placeholder {
+        color: #5e6673;
+        font-weight: 400;
+        font-size: 11.5px;
+      }
+
       .input-unit {
         font-size: 11px;
         color: var(--text-muted);
         margin-left: 6px;
+        font-weight: 600;
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
+      .input-unit.long-dist,
+      .input-unit.tp-good {
+        color: var(--green);
+      }
+
+      .input-unit.tp-warn {
+        color: var(--gold);
+      }
+
+      .input-unit.short-dist,
+      .input-unit.tp-bad {
+        color: var(--red);
+      }
+
+      .input-unit .atr-mult {
+        color: var(--text-muted);
+        font-weight: 500;
+      }
+
+      /* Structure / ATR quick stop row + timeframe seg */
+      .struct-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .tf-seg {
+        display: inline-flex;
+        background: var(--bg-canvas);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 1px;
+        flex-shrink: 0;
+      }
+
+      .tf-btn {
+        background: transparent;
+        border: none;
+        color: var(--text-muted);
+        font-size: 10px;
+        font-weight: 600;
+        padding: 2px 5.5px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-family: "SF Mono", "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+      }
+
+      .tf-btn:hover {
+        color: var(--text-sub);
+      }
+
+      .tf-btn.active {
+        background: var(--border);
+        color: var(--text-main);
+      }
+
+      /* Adaptive magnetic-snap slider */
+      .scrubber-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        padding: 1px 1px 0;
+      }
+
+      .scrubber-edge {
+        font-size: 9.5px;
+        color: #6b7482;
+        white-space: nowrap;
+      }
+
+      .slider-wrap {
+        position: relative;
+        flex: 1;
+        display: flex;
+        align-items: center;
+        height: 16px;
+        min-width: 0;
+      }
+
+      .slider-wrap::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 50%;
+        height: 4px;
+        margin-top: -2px;
+        border-radius: 99px;
+        background: var(--border);
+      }
+
+      .slider-ticks {
+        position: absolute;
+        left: 6.5px;
+        right: 6.5px;
+        top: 0;
+        bottom: 0;
+        pointer-events: none;
+        z-index: 0;
+      }
+
+      .sl-tick {
+        position: absolute;
+        top: 3px;
+        width: 2px;
+        height: 10px;
+        margin-left: -1px;
+        border-radius: 1px;
+        background: #5e6673;
+        transition: left 0.2s var(--ease-out), background-color 0.15s ease, transform 0.15s ease;
+      }
+
+      .sl-tick.atr {
+        background: rgba(132, 142, 156, 0.9);
+        height: 6px;
+        top: 5px;
+      }
+
+      .sl-tick.struct {
+        background: rgba(14, 203, 129, 0.85);
+      }
+
+      .sl-tick.hit {
+        background: var(--gold);
+        transform: scaleY(1.3);
+      }
+
+      .sl-slider {
+        position: relative;
+        z-index: 1;
+        -webkit-appearance: none;
+        appearance: none;
+        flex: 1;
+        width: 100%;
+        height: 4px;
+        border-radius: 99px;
+        background: transparent;
+        outline: none;
+        cursor: pointer;
+      }
+
+      .sl-slider::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: var(--gold);
+        border: 2px solid var(--bg-card);
+        box-shadow: 0 0 0 1px rgba(252, 213, 53, 0.55);
+        cursor: grab;
+        transition: transform 0.12s var(--ease-out), box-shadow 0.12s ease;
+      }
+
+      .sl-slider::-webkit-slider-thumb:hover {
+        transform: scale(1.16);
+        box-shadow: 0 0 0 4px rgba(252, 213, 53, 0.2);
+      }
+
+      .sl-slider::-webkit-slider-thumb:active {
+        cursor: grabbing;
+        transform: scale(1.22);
+      }
+
+      .sl-slider::-moz-range-thumb {
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: var(--gold);
+        border: 2px solid var(--bg-card);
+        cursor: grab;
+      }
+
+      .stop-hint {
+        font-size: 10.5px;
+        line-height: 1.35;
+        padding: 4px 7px;
+        border-radius: 5px;
+        background: var(--gold-dim);
+        border: 1px solid rgba(252, 213, 53, 0.35);
+        color: var(--gold);
+        animation: fadeSlideIn 0.16s var(--ease-out);
+      }
+
+      .stop-hint.danger {
+        background: var(--red-dim);
+        border-color: rgba(246, 70, 93, 0.45);
+        color: var(--red);
+      }
+
+      /* Risk Presets */
       .risk-grid {
         display: grid;
-        grid-template-columns: repeat(4, 1fr) 1.35fr;
+        grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(52px, 1.25fr);
         gap: 5px;
       }
 
@@ -706,10 +1102,15 @@
         background: var(--bg-elev);
         color: var(--text-sub);
         border-radius: 6px;
-        height: 30px;
+        height: 29px;
         font-size: 11.5px;
         font-weight: 600;
         cursor: pointer;
+      }
+
+      .preset-btn:hover {
+        border-color: var(--text-muted);
+        color: var(--text-main);
       }
 
       .preset-btn.active {
@@ -720,83 +1121,266 @@
 
       .risk-custom {
         width: 100%;
-        background: var(--bg-input);
+        min-width: 0;
+        background: var(--bg-elev);
         border: 1px solid var(--border);
         border-radius: 6px;
         color: var(--text-main);
-        padding: 0 7px;
-        height: 30px;
+        padding: 0 5px;
+        height: 29px;
         font-size: 12px;
-        font-weight: 600;
+        font-weight: 700;
+        text-align: center;
         outline: none;
       }
 
       .risk-custom:focus {
         border-color: var(--gold);
+        box-shadow: 0 0 0 2px rgba(252, 213, 53, 0.1);
       }
 
-      .result-bar {
+      /* Result Panel + Trade Geometry */
+      .result-panel {
+        background: var(--bg-canvas);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px 10px 7px;
         display: flex;
-        align-items: center;
+        flex-direction: column;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .result-top {
+        display: flex;
+        align-items: baseline;
         justify-content: space-between;
         gap: 8px;
-        background: var(--bg-input);
-        border: 1px solid var(--border-subtle);
-        border-radius: 8px;
-        padding: 8px 10px;
+        min-width: 0;
+      }
+
+      .res-meta {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+        flex: 1;
       }
 
       .res-left {
         font-size: 11.5px;
         color: var(--text-sub);
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .res-sub {
+        font-size: 10px;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .res-right {
-        font-size: 14px;
+        font-size: 15.5px;
         font-weight: 800;
         color: var(--gold);
         cursor: pointer;
+        white-space: nowrap;
+        flex-shrink: 0;
+        padding: 1px 4px;
+        border-radius: 4px;
+      }
+
+      .res-right:hover {
+        background: var(--gold-dim);
+      }
+
+      .geo-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }
+
+      .geo-bar {
+        position: relative;
+        height: 5px;
+        border-radius: 99px;
+        overflow: hidden;
+        display: flex;
+        background: var(--bg-elev);
+      }
+
+      .geo-risk {
+        width: 25%;
+        height: 100%;
+        background: linear-gradient(90deg, rgba(246, 70, 93, 0.85), rgba(246, 70, 93, 0.35));
+      }
+
+      .geo-reward {
+        width: 75%;
+        height: 100%;
+        background: linear-gradient(90deg, rgba(14, 203, 129, 0.38), rgba(14, 203, 129, 0.85) 65%, rgba(252, 213, 53, 0.92));
+      }
+
+      .geo-wrap.short .geo-bar {
+        flex-direction: row-reverse;
+      }
+
+      .geo-wrap.short .geo-risk {
+        background: linear-gradient(270deg, rgba(246, 70, 93, 0.85), rgba(246, 70, 93, 0.35));
+      }
+
+      .geo-wrap.short .geo-reward {
+        background: linear-gradient(270deg, rgba(14, 203, 129, 0.38), rgba(14, 203, 129, 0.85) 65%, rgba(252, 213, 53, 0.92));
+      }
+
+      .geo-wrap.inactive .geo-risk,
+      .geo-wrap.inactive .geo-reward {
+        opacity: 0.16;
+      }
+
+      .geo-entry-pin {
+        position: absolute;
+        left: 25%;
+        top: -1px;
+        width: 2px;
+        height: 7px;
+        background: #ffffff;
+        box-shadow: 0 0 6px rgba(255, 255, 255, 0.9);
+        transition: left 0.2s var(--ease-out);
+      }
+
+      .geo-wrap.short .geo-entry-pin {
+        left: 75%;
+      }
+
+      .geo-ticks {
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: 9.5px;
+        color: #6b7482;
+        min-width: 0;
+      }
+
+      .geo-ticks span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .geo-wrap.short .geo-ticks {
+        flex-direction: row-reverse;
+      }
+
+      .geo-ticks .t-sl {
+        color: rgba(246, 70, 93, 0.9);
+      }
+
+      .geo-ticks .t-en {
+        color: var(--text-sub);
+      }
+
+      .geo-ticks .t-r3 {
+        color: rgba(252, 213, 53, 0.9);
+      }
+
+      .geo-ticks .t-r3.tp-set {
+        color: var(--green);
+      }
+
+      /* Lock CTA */
+      .cta-wrap {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
       }
 
       .cta-btn {
         width: 100%;
         height: 36px;
         border: none;
-        border-radius: 8px;
+        border-radius: 7px;
         background: var(--gold);
         color: #181a20;
-        font-size: 12.5px;
+        font-size: 12px;
         font-weight: 800;
         cursor: pointer;
-        transition: opacity 0.15s, box-shadow 0.2s;
+        padding: 0 10px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .cta-btn:hover:not(:disabled) {
+        filter: brightness(1.06);
+        box-shadow: 0 4px 14px rgba(252, 213, 53, 0.2);
       }
 
       .cta-btn:disabled {
-        opacity: 0.35;
+        background: var(--border);
+        color: #5e6673;
         cursor: not-allowed;
       }
 
       .cta-btn.locked {
-        background: var(--green);
-        color: #0b0e11;
-        animation: pulseLock 1.8s infinite;
+        background: var(--green-dim);
+        color: var(--green);
+        border: 1.5px solid var(--green);
+        animation: pulseLock 2.1s ease-in-out infinite;
       }
 
       @keyframes pulseLock {
         0%,
         100% {
-          box-shadow: 0 0 0 0 rgba(14, 203, 129, 0.45);
+          box-shadow: 0 0 0 0 rgba(14, 203, 129, 0.3);
         }
         50% {
-          box-shadow: 0 0 0 6px rgba(14, 203, 129, 0);
+          box-shadow: 0 0 0 5px rgba(14, 203, 129, 0);
         }
       }
 
-      .lock-sub {
-        text-align: center;
-        font-size: 11px;
+      .lock-sub-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        font-size: 10px;
+        color: var(--text-muted);
+        padding: 0 2px;
+      }
+
+      .lock-sub-row.active {
         color: var(--green);
-        margin-top: 4px;
+      }
+
+      .sync-pulse {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-weight: 600;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .sync-dot {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--green);
+        opacity: 0.45;
+        flex-shrink: 0;
+      }
+
+      .lock-sub-row.active .sync-dot {
+        opacity: 1;
+        box-shadow: 0 0 6px var(--green);
       }
 
       /* Split Mode */
@@ -804,34 +1388,51 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 6px;
+        gap: 4px;
+        min-width: 0;
+      }
+
+      .split-bar .chips {
+        gap: 2.5px;
+      }
+
+      .split-bar .chip {
+        padding: 2px 4.5px;
+        font-size: 10px;
+      }
+
+      .split-bar .side-pill {
+        min-width: 56px;
+        padding: 3px 6px;
+        font-size: 10.5px;
       }
 
       .split-legs {
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 5px;
       }
 
       .leg-row {
         display: grid;
-        grid-template-columns: 38px 1fr 70px 46px;
-        gap: 6px;
+        grid-template-columns: 33px minmax(0, 1fr) 70px 44px;
+        gap: 5px;
         align-items: center;
       }
 
       .leg-tag {
-        font-size: 11px;
-        color: var(--gold);
-        background: var(--gold-dim);
+        font-size: 10px;
+        color: var(--text-muted);
+        background: var(--bg-canvas);
+        border: 1px solid var(--border-subtle);
         text-align: center;
-        padding: 4px 0;
+        padding: 5.5px 0;
         border-radius: 5px;
-        font-weight: 700;
+        font-weight: 600;
       }
 
       .leg-input {
-        background: var(--bg-input);
+        background: var(--bg-elev);
         border: 1px solid var(--border);
         border-radius: 6px;
         color: var(--text-main);
@@ -841,6 +1442,7 @@
         font-weight: 600;
         outline: none;
         min-width: 0;
+        width: 100%;
       }
 
       .leg-input:focus {
@@ -848,22 +1450,30 @@
       }
 
       .leg-qty {
-        font-size: 11.5px;
+        font-size: 11px;
         font-weight: 700;
-        color: var(--text-main);
+        color: var(--gold);
         text-align: right;
         cursor: pointer;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .leg-fill-btn {
-        border: 1px solid var(--border);
-        background: var(--bg-elev);
+        border: 1px solid rgba(252, 213, 53, 0.45);
+        background: var(--gold-dim);
         color: var(--gold);
         border-radius: 5px;
         height: 28px;
-        font-size: 11px;
+        font-size: 10.5px;
         font-weight: 700;
         cursor: pointer;
+      }
+
+      .leg-fill-btn:hover:not(:disabled) {
+        background: var(--gold);
+        color: #181a20;
       }
 
       .leg-fill-btn:disabled {
@@ -874,18 +1484,34 @@
       .split-summary {
         display: flex;
         justify-content: space-between;
-        font-size: 11.5px;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
         color: var(--text-sub);
-        background: var(--bg-input);
-        border: 1px solid var(--border-subtle);
+        background: var(--bg-canvas);
+        border: 1px solid var(--border);
         border-radius: 7px;
-        padding: 7px 9px;
+        padding: 6.5px 9px;
+        min-width: 0;
+      }
+
+      .split-summary > span {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .split-summary > strong {
+        color: var(--gold);
+        white-space: nowrap;
+        flex-shrink: 0;
       }
 
       /* R-Ruler */
       .r-ruler {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(3, minmax(0, 1fr));
         gap: 6px;
       }
 
@@ -893,33 +1519,45 @@
         background: var(--bg-card);
         border: 1px solid var(--border);
         border-radius: 8px;
-        padding: 7px 8px;
+        padding: 6px 8px;
         display: flex;
         flex-direction: column;
         gap: 2px;
         cursor: pointer;
+        min-width: 0;
       }
 
       .r-cell:hover {
         border-color: var(--gold);
+        background: var(--bg-elev);
       }
 
       .r-label {
-        font-size: 10.5px;
+        font-size: 10px;
         color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .r-val {
-        font-size: 12.5px;
+        font-size: 12px;
         font-weight: 700;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .r1 .r-val {
-        color: var(--gold);
+        color: var(--text-sub);
       }
-      .r2 .r-val,
-      .r3 .r-val {
+
+      .r2 .r-val {
         color: var(--green);
+      }
+
+      .r3 .r-val {
+        color: var(--gold);
       }
 
       /* Ledger */
@@ -927,40 +1565,55 @@
         background: var(--bg-card);
         border: 1px solid var(--border);
         border-radius: 10px;
-        padding: 10px;
+        padding: 9px 10px;
       }
 
       .ledger-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        margin-bottom: 8px;
+        gap: 6px;
+        margin-bottom: 7px;
+        min-width: 0;
+      }
+
+      .ledger-title-wrap {
+        display: flex;
+        align-items: baseline;
+        gap: 5px;
+        min-width: 0;
+        overflow: hidden;
       }
 
       .ledger-title {
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 700;
-        margin-right: 6px;
+        white-space: nowrap;
       }
 
       .ledger-stat {
-        font-size: 11px;
+        font-size: 10.5px;
         color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .ledger-actions {
         display: flex;
-        gap: 5px;
+        gap: 4px;
+        flex-shrink: 0;
       }
 
       .ghost-btn {
         border: 1px solid var(--border);
         background: transparent;
         color: var(--text-sub);
-        font-size: 10.5px;
-        padding: 2px 7px;
+        font-size: 10px;
+        padding: 2px 6px;
         border-radius: 5px;
         cursor: pointer;
+        white-space: nowrap;
       }
 
       .ghost-btn:hover {
@@ -968,37 +1621,111 @@
         color: var(--gold);
       }
 
+      .budget-track {
+        height: 4px;
+        background: var(--bg-input);
+        border-radius: 999px;
+        overflow: hidden;
+        margin-bottom: 7px;
+      }
+
+      .budget-fill {
+        height: 100%;
+        width: 0%;
+        background: var(--green);
+        transition: width 0.25s ease, background-color 0.25s ease;
+      }
+
       .ledger-list {
         display: flex;
         flex-direction: column;
         gap: 5px;
-        max-height: 130px;
+        max-height: 136px;
         overflow-y: auto;
       }
 
       .ledger-empty {
         text-align: center;
-        font-size: 11px;
+        font-size: 10.5px;
         color: var(--text-muted);
         padding: 10px 4px;
+        line-height: 1.45;
       }
 
       .ledger-item {
         display: flex;
-        justify-content: space-between;
-        align-items: center;
-        font-size: 11px;
+        flex-direction: column;
+        gap: 2px;
+        font-size: 10.5px;
         background: var(--bg-input);
         border: 1px solid var(--border-subtle);
         border-radius: 6px;
         padding: 5px 8px;
       }
 
+      .lg-top,
+      .lg-sub {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .lg-sub {
+        font-size: 10px;
+        color: var(--text-muted);
+      }
+
+      .lg-tp {
+        color: var(--green);
+      }
+
+      .lg-del {
+        border: none;
+        background: transparent;
+        color: var(--text-muted);
+        cursor: pointer;
+        font-size: 12px;
+        line-height: 1;
+        padding: 0 2px;
+      }
+
+      .lg-del:hover {
+        color: var(--red);
+      }
+
       .toast {
-        font-size: 11px;
+        font-size: 10.5px;
+        padding: 5px 8px;
+        border-radius: 6px;
+        background: var(--green-dim);
+        border: 1px solid rgba(14, 203, 129, 0.45);
+        color: var(--green);
+        line-height: 1.35;
+        display: none;
+        animation: fadeSlideIn 0.16s var(--ease-out);
+      }
+
+      .toast.warn {
+        background: var(--gold-dim);
+        border-color: rgba(252, 213, 53, 0.45);
         color: var(--gold);
-        min-height: 15px;
-        text-align: center;
+      }
+
+      .toast.show {
+        display: block;
+      }
+
+      @keyframes fadeSlideIn {
+        from {
+          opacity: 0;
+          transform: translateY(-2px);
+        }
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
       }
 
       .hidden {
@@ -1006,15 +1733,25 @@
       }
 
       footer {
-        margin-top: 32px;
-        padding-top: 16px;
+        margin-top: 28px;
+        padding-top: 14px;
         border-top: 1px solid var(--border-subtle);
         display: flex;
         justify-content: space-between;
         flex-wrap: wrap;
-        gap: 10px;
-        font-size: 11.5px;
+        gap: 8px;
+        font-size: 11px;
         color: var(--text-muted);
+      }
+
+      @media (max-width: 420px) {
+        .chip {
+          font-size: 10px;
+          padding: 2px 4.5px;
+        }
+        .sl-pct-input {
+          width: 34px;
+        }
       }
     </style>
   </head>
@@ -1024,15 +1761,25 @@
         <div class="brand">
           <div class="brand-mark">R</div>
           <div>
-            <div class="brand-title">R-Cockpit v3.1</div>
-            <div class="brand-sub">Interactive Web Sandbox · Chrome Native Side Panel Extension (EN / 中文)</div>
+            <div class="brand-title">R-Cockpit v3.2</div>
+            <div class="brand-sub" id="brandSub">
+              Interactive Web Sandbox · Chrome Native Side Panel Extension (EN / 中文)
+            </div>
           </div>
         </div>
         <div class="badges">
-          <a class="pill pill-link gold" href="https://github.com/Oscakil/r-cockpit" target="_blank" rel="noopener">GitHub Repo ↗</a>
-          <span class="pill">Chrome Manifest V3</span>
-          <span class="pill green">Zero API Keys</span>
-          <span class="pill">0 Dependencies</span>
+          <a
+            class="pill pill-link gold"
+            href="https://github.com/Oscakil/r-cockpit"
+            target="_blank"
+            rel="noopener"
+            id="repoLink"
+            >GitHub Repo ↗</a
+          >
+          <span class="pill" id="badgeMv3">Chrome Manifest V3</span>
+          <span class="pill green" id="badgeNoKey">Zero API Keys</span>
+          <span class="pill" id="badgeZeroDep">0 Dependencies</span>
+          <button class="pill pill-btn" type="button" id="topLangBtn" title="Switch language / 切换中英文">中文</button>
         </div>
       </header>
 
@@ -1040,11 +1787,12 @@
         <!-- Left: Overview + Simulated Live Exchange Ticket -->
         <section>
           <div class="hero">
-            <h1>Deterministic <span>Risk-Based Sizing</span> for Futures Traders</h1>
-            <p>
-              R-Cockpit docks inside Chrome's Native Side Panel beside Binance Futures. It computes
-              exact step-aligned contract size (net of 0.12% round-trip fee &amp; slippage) and
-              silently syncs your order form without stealing focus—or ever clicking submit.
+            <h1 id="heroTitle">Deterministic <span>Risk-Based Sizing</span> for Futures Traders</h1>
+            <p id="heroDesc">
+              R-Cockpit v3.2 docks inside Chrome's Native Side Panel beside Binance Futures. Size every
+              position strictly by max loss (net of 0.12% round-trip fee &amp; slippage), anchor stops to
+              swing structure or ATR, attach an optional net-of-fee take-profit, and sync silently without
+              ever clicking submit.
             </p>
           </div>
 
@@ -1052,84 +1800,109 @@
             <div class="mock-header">
               <div class="mock-header-left">
                 <div class="dot-row"><span></span><span></span><span></span></div>
-                <span class="mock-title">Simulated Binance Futures Order Ticket (DOM Sync Target)</span>
+                <span class="mock-title" id="mockTitle">Simulated Binance Futures Order Ticket (DOM Sync Target)</span>
               </div>
               <label class="tick-toggle">
                 <input type="checkbox" id="liveTickToggle" checked />
-                Simulate live price ticks
+                <span id="tickToggleLabel">Simulate live ticks</span>
               </label>
             </div>
 
             <div class="mock-body">
               <div class="mock-metric" id="mockQtyBox">
                 <div class="mock-label">
-                  <span>Order Quantity</span>
+                  <span id="mockQtyLabel">Order Quantity</span>
                   <span id="mockUnit">BTC</span>
                 </div>
                 <div class="mock-val mono" id="mockQtyVal">--</div>
               </div>
-              <div class="mock-metric" id="mockSlBox">
+              <div class="mock-metric" id="mockEntryBox">
                 <div class="mock-label">
-                  <span>Stop-Loss Trigger</span>
-                  <span>Mark Price</span>
-                </div>
-                <div class="mock-val mono" id="mockSlVal">--</div>
-              </div>
-              <div class="mock-metric">
-                <div class="mock-label">
-                  <span>Order Price / Type</span>
+                  <span id="mockEntryLabel">Order Price / Type</span>
                   <span id="mockTypeTag">MARKET</span>
                 </div>
                 <div class="mock-val mono" id="mockEntryVal">--</div>
               </div>
-              <div class="mock-metric">
+              <div class="mock-metric" id="mockSlBox">
                 <div class="mock-label">
-                  <span>Notional / Est. Fee (0.12%)</span>
-                  <span>Worst-Case Risk</span>
+                  <span id="mockSlLabel">Stop-Loss Trigger</span>
+                  <span id="mockSlMark">Mark Price</span>
                 </div>
-                <div class="mock-val mono" id="mockRiskVal">--</div>
+                <div class="mock-val mono" id="mockSlVal">--</div>
+              </div>
+              <div class="mock-metric" id="mockTpBox">
+                <div class="mock-label">
+                  <span id="mockTpLabel">Take-Profit Trigger</span>
+                  <span class="mono" id="mockTpSub">Optional</span>
+                </div>
+                <div class="mock-val tp-val mono" id="mockTpVal">--</div>
+              </div>
+              <div class="mock-metric span-2">
+                <div>
+                  <div class="mock-label" id="mockRiskLabel">Notional / Worst-Case Risk (incl. 0.12% fee)</div>
+                  <div class="mock-val mono" id="mockRiskVal">--</div>
+                </div>
+                <div style="text-align: right">
+                  <div class="mock-label" style="justify-content: flex-end" id="mockNetTpLabel">Est. Net TP Profit</div>
+                  <div class="mock-val tp-val mono" id="mockNetTpVal">--</div>
+                </div>
               </div>
             </div>
 
             <div class="mock-actions">
-              <button class="mock-order-btn long" id="mockSubmitBtn" disabled>
+              <button class="mock-order-btn long" type="button" id="mockSubmitBtn" disabled>
                 Simulate Place Order (Triggers Auto-Unlock &amp; Logs Risk)
               </button>
             </div>
             <div class="mock-hint" id="mockStatusHint">
-              Click <strong>Lock &amp; Live Sync</strong> in the side panel on the right to watch
-              real-time focus-safe syncing as price ticks.
+              Click <strong>Lock &amp; Live Sync</strong> in the side panel on the right to watch real-time
+              focus-safe syncing as price ticks.
             </div>
+          </div>
+
+          <div class="release-strip">
+            <div class="release-head">
+              <h2 id="relHeading">What's New in v3.2</h2>
+              <span class="release-kbd mono" id="relKbd">Keys: 1–5 Stop · Shift = Mirror · M/L · Enter/Esc</span>
+            </div>
+            <ul class="release-list" id="relList">
+              <li>Optional Take-Profit with net-of-fee 1.5R / 2R / 3R chips &amp; live R:R</li>
+              <li>Editable mirrored SL % presets (default -2 -1 +1 +2, click ✎ or double-click)</li>
+              <li>Swing L/H structure (+0.1×ATR buffer) &amp; 1×/2×ATR stops (15m / 1h / 4h)</li>
+              <li>Fee erosion (≥20% / ≥35%) &amp; ATR noise (&lt;0.5× / &lt;0.3×) inline guards</li>
+              <li>Adaptive magnetic-snap stop slider (0.2% up to 80%) with visual ticks</li>
+              <li>Pre-stop LONG/SHORT bias toggle &amp; mirrored SL/TP flip across entry</li>
+            </ul>
           </div>
 
           <div class="features">
             <div class="feat-card">
-              <h3>Net-of-Fee Precision</h3>
-              <p>
-                Floors contracts to exchange <code>stepSize</code> after accounting for 0.12%
-                round-trip taker fee + slippage so worst-case stop-out stays strictly under budget.
+              <h3 id="f1Title">Net-of-Fee Precision</h3>
+              <p id="f1Desc">
+                Floors contracts to exchange <code>stepSize</code> after factoring in 0.12% round-trip fee
+                + slippage so worst-case stop-out stays strictly under budget.
               </p>
             </div>
             <div class="feat-card">
-              <h3>Multi-Leg Risk Scaling</h3>
-              <p>
-                Split 2 or 3 limit entries under one shared stop-loss with Even or Pyramid weighting
-                while capping total full-fill loss.
+              <h3 id="f2Title">Multi-Leg Risk Scaling</h3>
+              <p id="f2Desc">
+                Split 2 or 3 limit entries under one shared stop-loss and optional take-profit with Even
+                or Pyramid weighting while capping full-fill risk.
               </p>
             </div>
             <div class="feat-card">
-              <h3>Zero Custody by Design</h3>
-              <p>
-                No API keys, no backend server, no telemetry. Only populates DOM fields—execution
-                stays 100% manual.
+              <h3 id="f3Title">Zero Custody by Design</h3>
+              <p id="f3Desc">
+                No API keys, no backend server, no telemetry. Only populates DOM fields—order execution
+                remains 100% manual.
               </p>
             </div>
           </div>
 
           <div class="install-box">
-            <h3>Install the Chrome Extension (10 seconds)</h3>
-            <ol class="install-steps">
-              <li>Clone the GitHub repository or download the latest release zip.</li>
+            <h3 id="installTitle">Install the Chrome Extension (10 seconds)</h3>
+            <ol class="install-steps" id="installSteps">
+              <li>Clone the GitHub repository or download the latest release archive.</li>
               <li>Open <code>chrome://extensions/</code> and enable <strong>Developer mode</strong>.</li>
               <li>Click <strong>Load unpacked</strong> and select the project directory.</li>
               <li>Open Binance Futures and press <code>Alt + R</code> to dock R-Cockpit.</li>
@@ -1137,8 +1910,8 @@
           </div>
         </section>
 
-        <!-- Right: Interactive R-Cockpit Side Panel -->
-        <aside class="sidepanel-shell" aria-label="R-Cockpit Interactive Side Panel">
+        <!-- Right: Interactive R-Cockpit v3.2 Side Panel -->
+        <aside class="sidepanel-shell" aria-label="R-Cockpit v3.2 Interactive Side Panel">
           <header class="sp-header">
             <div class="sp-header-left">
               <select class="sym-select mono" id="symSelect" aria-label="Futures Symbol">
@@ -1146,44 +1919,59 @@
                 <option value="ETHUSDT">ETHUSDT</option>
                 <option value="SOLUSDT">SOLUSDT</option>
               </select>
-              <span class="live-price mono" id="livePx">92450.5</span>
+              <span class="live-price mono" id="livePx">92,450.5</span>
             </div>
-            <span class="conn-badge">
-              <span class="conn-dot"></span>
-              <span>Sandbox Live</span>
-            </span>
+            <div class="sp-header-right">
+              <span class="conn-badge" id="connBadge">
+                <span class="conn-dot"></span>
+                <span id="connText">Sandbox</span>
+              </span>
+              <button class="lang-btn" type="button" id="langBtn" title="Switch Chinese / English">中</button>
+            </div>
           </header>
 
           <nav class="mode-tabs">
-            <button class="mode-tab active" data-mode="single">Single Entry</button>
-            <button class="mode-tab" data-mode="split">Split Scaling</button>
+            <button class="mode-tab active" type="button" data-mode="single" id="tabSingle">Single Sizing</button>
+            <button class="mode-tab" type="button" data-mode="split" id="tabSplit">Split Scaling</button>
           </nav>
 
           <section class="card">
             <!-- Single Mode -->
-            <div id="singleSection" style="display: flex; flex-direction: column; gap: 9px">
+            <div id="singleSection" style="display: flex; flex-direction: column; gap: 8px">
               <div class="seg-row">
                 <div class="seg-tabs">
-                  <button class="seg-tab" data-otype="limit">Limit</button>
-                  <button class="seg-tab active" data-otype="market">Market</button>
+                  <button class="seg-tab" type="button" data-otype="limit" id="otypeLimit">Limit</button>
+                  <button class="seg-tab active" type="button" data-otype="market" id="otypeMarket">Market</button>
                 </div>
-                <button class="side-pill" id="sidePill" title="Click to mirror-flip LONG / SHORT stop-loss">--</button>
+                <button
+                  class="side-pill"
+                  type="button"
+                  id="sidePill"
+                  title="Click to mirror-flip LONG / SHORT (or set bias before stop)"
+                >
+                  <span>LONG</span><span class="side-flip">⇄</span>
+                </button>
               </div>
 
               <div class="field">
                 <div class="field-head">
-                  <span>Entry Price</span>
+                  <span id="entryLabel">Entry Price</span>
                   <div class="chips">
-                    <button class="chip" id="useLiveEntry">Use Live</button>
+                    <button class="chip" type="button" id="useLiveEntry">Last</button>
                   </div>
                 </div>
-                <div class="input-box">
+                <div class="input-box readonly" id="entryWrap">
                   <input
                     class="mono"
                     id="entryInput"
                     type="text"
                     inputmode="decimal"
-                    placeholder="Auto-tracks live price"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    readonly
+                    placeholder="Follows live mark"
                   />
                   <span class="input-unit">USDT</span>
                 </div>
@@ -1191,88 +1979,215 @@
             </div>
 
             <!-- Split Mode -->
-            <div id="splitSection" class="hidden" style="display: flex; flex-direction: column; gap: 8px">
+            <div id="splitSection" class="hidden" style="display: flex; flex-direction: column; gap: 7px">
               <div class="split-bar">
                 <div class="chips">
-                  <button class="chip active" data-legs="2">2 Legs</button>
-                  <button class="chip" data-legs="3">3 Legs</button>
-                  <button class="chip active" data-weight="even">Even</button>
-                  <button class="chip" data-weight="pyramid">Pyramid</button>
-                  <button class="chip" id="autoLadderBtn" title="Auto-generate evenly spaced limit entries between live price and stop-loss">⚡ Ladder</button>
+                  <button class="chip active" type="button" data-legs="2" id="chipLegs2">2 Legs</button>
+                  <button class="chip" type="button" data-legs="3" id="chipLegs3">3 Legs</button>
+                  <button class="chip active" type="button" data-weight="even" id="chipEven">Even</button>
+                  <button class="chip" type="button" data-weight="pyramid" id="chipPyramid">Pyramid</button>
+                  <button
+                    class="chip"
+                    type="button"
+                    id="autoLadderBtn"
+                    title="Auto-generate spaced limit entries between live price and stop-loss"
+                  >
+                    ⚡Ladder
+                  </button>
                 </div>
-                <div class="side-pill" id="splitSidePill">--</div>
+                <button
+                  class="side-pill"
+                  type="button"
+                  id="splitSidePill"
+                  title="Click to mirror-flip split legs, stop-loss & TP"
+                >
+                  <span>LONG</span><span class="side-flip">⇄</span>
+                </button>
               </div>
 
               <div class="split-legs">
                 <div class="leg-row">
                   <span class="leg-tag mono" id="legWeight0">50%</span>
-                  <input class="leg-input mono" id="legPrice0" type="text" inputmode="decimal" placeholder="Leg 1 entry" />
+                  <input class="leg-input mono" id="legPrice0" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Leg 1 price" />
                   <span class="leg-qty mono" id="legQty0" title="Click to copy">--</span>
-                  <button class="leg-fill-btn" id="legFill0" disabled>Fill</button>
+                  <button class="leg-fill-btn" type="button" id="legFill0" disabled>Fill</button>
                 </div>
                 <div class="leg-row">
                   <span class="leg-tag mono" id="legWeight1">50%</span>
-                  <input class="leg-input mono" id="legPrice1" type="text" inputmode="decimal" placeholder="Leg 2 entry" />
+                  <input class="leg-input mono" id="legPrice1" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Leg 2 price" />
                   <span class="leg-qty mono" id="legQty1" title="Click to copy">--</span>
-                  <button class="leg-fill-btn" id="legFill1" disabled>Fill</button>
+                  <button class="leg-fill-btn" type="button" id="legFill1" disabled>Fill</button>
                 </div>
                 <div class="leg-row hidden" id="legRow2">
                   <span class="leg-tag mono" id="legWeight2">34%</span>
-                  <input class="leg-input mono" id="legPrice2" type="text" inputmode="decimal" placeholder="Leg 3 entry" />
+                  <input class="leg-input mono" id="legPrice2" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Leg 3 price" />
                   <span class="leg-qty mono" id="legQty2" title="Click to copy">--</span>
-                  <button class="leg-fill-btn" id="legFill2" disabled>Fill</button>
+                  <button class="leg-fill-btn" type="button" id="legFill2" disabled>Fill</button>
                 </div>
               </div>
 
               <div class="split-summary" id="splitSummary">
-                <span>Enter leg prices + shared stop-loss</span>
+                <span>Fill leg prices + unified stop</span>
                 <strong class="mono">--</strong>
               </div>
             </div>
 
-            <!-- Shared Stop-Loss -->
+            <!-- Shared Stop-Loss + Editable Presets + Structure/ATR + Magnetic Scrubber -->
             <div class="field">
               <div class="field-head">
-                <span>Stop-Loss Price</span>
-                <div class="chips">
-                  <button class="chip mono" data-slpct="-4">-4%</button>
-                  <button class="chip mono" data-slpct="-2">-2%</button>
-                  <button class="chip mono" data-slpct="2">+2%</button>
-                  <button class="chip mono" data-slpct="4">+4%</button>
+                <span id="stopLabel">Stop Loss</span>
+                <div class="chips" id="slPctChips">
+                  <button class="chip mono" type="button" data-slpct="-2" data-slslot="1" data-skey="2">-2</button>
+                  <button class="chip mono" type="button" data-slpct="-1" data-slslot="0" data-skey="1">-1</button>
+                  <button class="chip mono" type="button" data-slpct="1" data-slslot="0" data-skey="1">+1</button>
+                  <button class="chip mono" type="button" data-slpct="2" data-slslot="1" data-skey="2">+2</button>
+                  <button
+                    class="chip chip-icon"
+                    id="editSlPctBtn"
+                    type="button"
+                    title="Edit stop-loss % presets (or double-click chip)"
+                    aria-label="Edit stop-loss % presets"
+                  >
+                    ✎
+                  </button>
+                </div>
+                <div class="chips sl-pct-editor hidden" id="slPctEditor">
+                  <span class="sl-pct-affix mono">±</span>
+                  <input
+                    class="sl-pct-input mono"
+                    id="slPctInput0"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    spellcheck="false"
+                    value="1"
+                    aria-label="Near stop-loss percentage"
+                  />
+                  <input
+                    class="sl-pct-input mono"
+                    id="slPctInput1"
+                    type="text"
+                    inputmode="decimal"
+                    autocomplete="off"
+                    spellcheck="false"
+                    value="2"
+                    aria-label="Far stop-loss percentage"
+                  />
+                  <span class="sl-pct-affix mono">%</span>
+                  <button class="chip chip-save" id="saveSlPctBtn" type="button" title="Save (Enter)" aria-label="Save">
+                    ✓
+                  </button>
                 </div>
               </div>
               <div class="input-box">
-                <input class="mono" id="stopInput" type="text" inputmode="decimal" placeholder="Enter stop-loss" />
+                <input
+                  class="mono"
+                  id="stopInput"
+                  type="text"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  placeholder="Stop price (scroll / ↑↓ nudge)"
+                />
                 <span class="input-unit mono" id="stopPctTag">--</span>
               </div>
-              <div class="scrubber-row" title="Drag to fine-tune stop-loss distance (0.5% - 8%)">
-                <span class="scrubber-edge mono">0.5%</span>
-                <input class="sl-slider" id="slSlider" type="range" min="0.5" max="8" step="0.1" value="2.0" />
-                <span class="scrubber-edge mono">8%</span>
+              <div class="struct-row">
+                <div class="chips">
+                  <button class="chip struct-chip" id="structStopBtn" type="button" data-skey="3">Swing L</button>
+                  <button class="chip atr-chip" id="atr1Btn" type="button" data-atrmult="1" data-skey="4">1×ATR</button>
+                  <button class="chip atr-chip" id="atr2Btn" type="button" data-atrmult="2" data-skey="5">2×ATR</button>
+                </div>
+                <div class="tf-seg" id="tfSeg">
+                  <button class="tf-btn" type="button" data-tf="15m">15m</button>
+                  <button class="tf-btn active" type="button" data-tf="1h">1h</button>
+                  <button class="tf-btn" type="button" data-tf="4h">4h</button>
+                </div>
               </div>
+              <div class="scrubber-row" id="scrubberRow" title="Drag to fine-tune stop distance (snaps near ticks)">
+                <span class="scrubber-edge mono" id="slMinTxt">0.2%</span>
+                <div class="slider-wrap">
+                  <div class="slider-ticks" id="sliderTicks"></div>
+                  <input class="sl-slider" id="slSlider" type="range" min="0.2" max="8" step="0.05" value="2" />
+                </div>
+                <span class="scrubber-edge mono" id="slMaxTxt">8%</span>
+              </div>
+              <div class="stop-hint hidden" id="stopHint"></div>
+            </div>
+
+            <!-- Shared Optional Take-Profit -->
+            <div class="field">
+              <div class="field-head">
+                <span class="field-label-group">
+                  <span id="tpLabel">Take Profit</span>
+                  <span class="opt-tag" id="tpOptTag">opt</span>
+                </span>
+                <div class="chips">
+                  <button class="chip mono" type="button" data-tpr="1.5">1.5R</button>
+                  <button class="chip mono" type="button" data-tpr="2">2R</button>
+                  <button class="chip mono" type="button" data-tpr="3">3R</button>
+                  <button
+                    class="chip chip-icon hidden"
+                    id="clearTpBtn"
+                    type="button"
+                    title="Clear take profit"
+                    aria-label="Clear take profit"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+              <div class="input-box">
+                <input
+                  class="mono"
+                  id="tpInput"
+                  type="text"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  autocorrect="off"
+                  autocapitalize="off"
+                  spellcheck="false"
+                  placeholder="Optional · price or tap R"
+                />
+                <span class="input-unit mono" id="tpMetaTag"></span>
+              </div>
+              <div class="stop-hint hidden" id="tpHint"></div>
             </div>
 
             <!-- Shared Max Risk Budget -->
             <div class="field">
               <div class="field-head">
-                <span>Max Loss Budget (USDT)</span>
-                <span class="mono" style="font-size: 10.5px; color: var(--text-muted)">0.12% fee buffer</span>
+                <span id="riskLabel">Max Loss (USDT)</span>
+                <span class="mono" style="font-size: 10px; color: #6b7482" id="feeBufTag">0.12% fee buffer</span>
               </div>
               <div class="risk-grid">
-                <button class="preset-btn mono" data-risk="150">150</button>
-                <button class="preset-btn mono active" data-risk="300">300</button>
-                <button class="preset-btn mono" data-risk="500">500</button>
-                <button class="preset-btn mono" data-risk="800">800</button>
-                <input class="risk-custom mono" id="riskInput" type="text" inputmode="decimal" value="300" />
+                <button class="preset-btn mono" type="button" data-risk="150">150</button>
+                <button class="preset-btn mono active" type="button" data-risk="300">300</button>
+                <button class="preset-btn mono" type="button" data-risk="500">500</button>
+                <button class="preset-btn mono" type="button" data-risk="800">800</button>
+                <input
+                  class="risk-custom mono"
+                  id="riskInput"
+                  type="text"
+                  inputmode="decimal"
+                  autocomplete="off"
+                  spellcheck="false"
+                  value="300"
+                  aria-label="Custom max loss USDT"
+                />
               </div>
             </div>
 
-            <!-- Single Result + Geometry + CTA -->
-            <div id="singleResultWrap" style="display: flex; flex-direction: column; gap: 8px">
-              <div class="result-bar" style="flex-direction: column; align-items: stretch; gap: 4px">
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px">
-                  <span class="res-left" id="sumLeft">Enter stop-loss to size</span>
-                  <span class="res-right mono" id="outQty" title="Click to copy">--</span>
+            <!-- Single Result + Trade Geometry + CTA -->
+            <div id="singleResultWrap" style="display: flex; flex-direction: column; gap: 7px">
+              <div class="result-panel">
+                <div class="result-top">
+                  <div class="res-meta">
+                    <span class="res-left" id="sumLeft">Enter stop-loss to size</span>
+                    <span class="res-sub mono" id="sumSub">0.12% round-trip fee buffer on</span>
+                  </div>
+                  <span class="res-right mono" id="outQty" title="Click to copy exact qty">--</span>
                 </div>
                 <div class="geo-wrap inactive" id="geoWrap">
                   <div class="geo-bar">
@@ -1282,15 +2197,19 @@
                   </div>
                   <div class="geo-ticks mono">
                     <span class="t-sl" id="geoSlTxt">SL</span>
-                    <span id="geoEnTxt">ENTRY</span>
+                    <span class="t-en" id="geoEnTxt">ENTRY</span>
                     <span class="t-r3" id="geoR3Txt">3R</span>
                   </div>
                 </div>
               </div>
-              <div>
-                <button class="cta-btn" id="lockBtn" disabled>⚡ Lock &amp; Live Sync</button>
-                <div class="lock-sub hidden" id="lockSub">
-                  Live syncing mock ticket · Enter lock / Esc unlock
+              <div class="cta-wrap">
+                <button class="cta-btn" type="button" id="lockBtn" disabled>⚡ Lock &amp; Live Sync</button>
+                <div class="lock-sub-row" id="lockSubRow">
+                  <span class="sync-pulse" id="syncPulse">
+                    <span class="sync-dot"></span>
+                    <span id="lockSub">Enter Lock · 1–5 Stop · M/L Mode</span>
+                  </span>
+                  <span class="mono" id="lastSyncQtyTxt"></span>
                 </div>
               </div>
             </div>
@@ -1301,15 +2220,15 @@
           <!-- Net-of-Fee R-Ruler -->
           <section class="r-ruler">
             <div class="r-cell r1" data-rcopy="r1" title="Click to copy 1R Breakeven">
-              <span class="r-label">1R Breakeven</span>
+              <span class="r-label" id="r1Label">1R Breakeven</span>
               <span class="r-val mono" id="r1Val">--</span>
             </div>
             <div class="r-cell r2" data-rcopy="r2" title="Click to copy 2R Target">
-              <span class="r-label">2R Target</span>
+              <span class="r-label" id="r2Label">2R Target</span>
               <span class="r-val mono" id="r2Val">--</span>
             </div>
             <div class="r-cell r3" data-rcopy="r3" title="Click to copy 3R Target">
-              <span class="r-label">3R Target</span>
+              <span class="r-label" id="r3Label">3R Target</span>
               <span class="r-val mono" id="r3Val">--</span>
             </div>
           </section>
@@ -1317,39 +2236,35 @@
           <!-- Daily Risk Ledger -->
           <section class="ledger-card">
             <div class="ledger-head">
-              <div>
-                <span class="ledger-title">Daily Risk Ledger</span>
-                <span class="ledger-stat mono" id="ledgerStat">0 trades · $0/$1000</span>
+              <div class="ledger-title-wrap">
+                <span class="ledger-title" id="ledgerTitle">Risk Ledger</span>
+                <span class="ledger-stat mono" id="ledgerStat">0 tr · 0/1000 U</span>
               </div>
               <div class="ledger-actions">
-                <button class="ghost-btn" id="manualLogBtn">+ Log</button>
-                <button class="ghost-btn" id="copyLedgerBtn" title="Copy Markdown review summary">📋</button>
-                <button class="ghost-btn" id="clearLedgerBtn">Clear</button>
+                <button class="ghost-btn" type="button" id="manualLogBtn">+ Log</button>
+                <button class="ghost-btn" type="button" id="copyLedgerBtn" title="Copy Markdown review summary">📋</button>
+                <button class="ghost-btn" type="button" id="clearLedgerBtn">Clear</button>
               </div>
             </div>
-            <div class="budget-track" title="Daily Risk Cap Progress ($1000)">
+            <div class="budget-track" title="Daily Risk Cap ($1000)">
               <div class="budget-fill" id="budgetFill"></div>
             </div>
-            <div class="ledger-list" id="ledgerList">
-              <div class="ledger-empty">
-                Orders submitted while locked are logged automatically.<br />
-                Or click "+ Log" to record the active plan.
-              </div>
-            </div>
+            <div class="ledger-list" id="ledgerList"></div>
           </section>
         </aside>
       </main>
 
       <footer>
-        <span>R-Cockpit v3.1 · Deterministic Sizing Engine (Zero Dependencies)</span>
-        <span>All calculations run 100% client-side in your browser.</span>
+        <span id="footerLeft">R-Cockpit v3.2 · Deterministic Sizing Engine (Zero Dependencies)</span>
+        <span id="footerRight">All calculations run 100% client-side. Klines use public read-only data with offline demo fallback.</span>
       </footer>
     </div>
 
     <script>
       /**
-       * Embedded RCockpitEngine (synced from ../engine.js)
-       * Zero external dependencies. Deterministic single-entry, multi-leg split, and R-target engine.
+       * Embedded RCockpitEngine v3.2.0 (matching ../engine.js contract)
+       * Zero external dependencies. Supports single-entry & multi-leg split sizing,
+       * Wilder ATR, unbroken swing pivot stops, net-of-fee R targets, and optional take-profit evaluation.
        */
       (function (root) {
         "use strict";
@@ -1392,24 +2307,59 @@
           return Number(rounded.toFixed(Math.min(dec ?? 4, 8)));
         }
 
-        function computeRTargets(entry, stop, side, feeRate, priceStep) {
+        function computeRPrice(entry, stop, side, mult, feeRate, priceStep) {
+          const rate = feeRate !== undefined ? Number(feeRate) : 0.0012;
+          const step = Number(priceStep) > 0 ? Number(priceStep) : inferPriceStep(entry);
           const rawDiff = Math.abs(entry - stop);
-          const feePerUnit = ((entry + stop) / 2) * feeRate;
+          const feePerUnit = ((entry + stop) / 2) * rate;
           const lossPerUnit = rawDiff + feePerUnit;
-          const calc = (mult) => {
-            const grossMove = mult * lossPerUnit + feePerUnit;
-            const raw = side === "LONG" ? entry + grossMove : Math.max(priceStep, entry - grossMove);
-            return roundToStep(raw, priceStep);
-          };
+          const grossMove = mult * lossPerUnit + feePerUnit;
+          const raw = side === "LONG" ? entry + grossMove : Math.max(step, entry - grossMove);
+          return roundToStep(raw, step);
+        }
+
+        function computeRTargets(entry, stop, side, feeRate, priceStep) {
+          const rate = feeRate !== undefined ? Number(feeRate) : 0.0012;
+          const step = Number(priceStep) > 0 ? Number(priceStep) : inferPriceStep(entry);
+          const feePerUnit = ((entry + stop) / 2) * rate;
           const breakeven = roundToStep(
-            side === "LONG" ? entry + feePerUnit : Math.max(priceStep, entry - feePerUnit),
-            priceStep
+            side === "LONG" ? entry + feePerUnit : Math.max(step, entry - feePerUnit),
+            step
           );
           return {
             breakevenPrice: breakeven,
-            r1Price: calc(1),
-            r2Price: calc(2),
-            r3Price: calc(3),
+            r1Price: computeRPrice(entry, stop, side, 1, rate, step),
+            r2Price: computeRPrice(entry, stop, side, 2, rate, step),
+            r3Price: computeRPrice(entry, stop, side, 3, rate, step),
+          };
+        }
+
+        function evaluateTakeProfit({ entry, stop, takeProfit, side, qty, feeRate = 0.0012, priceStep, actualRiskUsdt }) {
+          const tp = Number(takeProfit);
+          if (!(tp > 0) || !Number.isFinite(tp)) return null;
+          if ((side === "LONG" && tp <= entry) || (side === "SHORT" && tp >= entry)) {
+            return { valid: false, reason: "止盈价须在入场价盈利侧", code: "WRONG_SIDE" };
+          }
+          const rate = feeRate !== undefined ? Number(feeRate) : 0.0012;
+          const step = Number(priceStep) > 0 ? Number(priceStep) : inferPriceStep(entry);
+          const tpPrice = roundToStep(tp, step);
+          const distAbs = Math.abs(tp - entry);
+          const tpDistPct = Number(((distAbs / entry) * 100).toFixed(2));
+          const grossProfit = qty * distAbs;
+          const estTpFee = qty * ((entry + tp) / 2) * rate;
+          const netProfit = grossProfit - estTpFee;
+          const grossProfitUsdt = Number(grossProfit.toFixed(2));
+          const estTpFeeUsdt = Number(estTpFee.toFixed(2));
+          const netProfitUsdt = Number(netProfit.toFixed(2));
+          const netRR = actualRiskUsdt > 0 ? Number((netProfitUsdt / actualRiskUsdt).toFixed(2)) : 0;
+          return {
+            valid: true,
+            tpPrice,
+            tpDistPct,
+            grossProfitUsdt,
+            estTpFeeUsdt,
+            netProfitUsdt,
+            netRR,
           };
         }
 
@@ -1422,7 +2372,7 @@
           if (!(entry > 0) || !(stop > 0) || !(maxLoss > 0) || entry === stop) {
             return {
               valid: false,
-              reason: entry === stop ? "Entry and stop-loss cannot be equal" : "Enter stop-loss to calculate size",
+              code: entry === stop && entry > 0 ? "EQUAL_STOP" : "MISSING_STOP",
             };
           }
 
@@ -1440,11 +2390,7 @@
           const qty = floorToStep(rawQty, qtyStep);
 
           if (qty < minQty || qty <= 0) {
-            return {
-              valid: false,
-              side,
-              reason: `Stop too wide or budget too small (min qty ${minQty})`,
-            };
+            return { valid: false, side, code: "BELOW_MIN_QTY", minQty };
           }
 
           const roundedEntry = roundToStep(entry, priceStep);
@@ -1453,6 +2399,16 @@
           const estFeeUsdt = Number((qty * feePerUnit).toFixed(2));
           const actualRiskUsdt = Number((qty * lossPerUnit).toFixed(2));
           const rTargets = computeRTargets(entry, stop, side, feeRate, priceStep);
+          const takeProfit = evaluateTakeProfit({
+            entry,
+            stop,
+            takeProfit: p.takeProfitPrice,
+            side,
+            qty,
+            feeRate,
+            priceStep,
+            actualRiskUsdt,
+          });
 
           return {
             valid: true,
@@ -1468,6 +2424,8 @@
             r1Price: rTargets.r1Price,
             r2Price: rTargets.r2Price,
             r3Price: rTargets.r3Price,
+            oneRPrice: rTargets.r1Price,
+            takeProfit,
             priceStep,
             qtyStep,
             minQty,
@@ -1481,7 +2439,7 @@
           const rawLegs = Array.isArray(p.legs) ? p.legs : [];
 
           if (!(stop > 0) || !(maxLoss > 0)) {
-            return { valid: false, reason: "Enter stop-loss and risk budget" };
+            return { valid: false, code: "SPLIT_MISSING" };
           }
 
           const activeLegs = rawLegs
@@ -1493,17 +2451,17 @@
             .filter((leg) => leg.price > 0 && leg.weight > 0);
 
           if (activeLegs.length < 2) {
-            return { valid: false, reason: "Enter at least 2 valid leg prices" };
+            return { valid: false, code: "SPLIT_MIN_LEGS" };
           }
 
           let side = null;
           for (const leg of activeLegs) {
             if (leg.price === stop) {
-              return { valid: false, reason: `Leg ${leg.index + 1} cannot equal stop-loss` };
+              return { valid: false, code: "SPLIT_EQUAL_STOP", legIdx: leg.index + 1 };
             }
             const legSide = stop < leg.price ? "LONG" : "SHORT";
             if (side && side !== legSide) {
-              return { valid: false, reason: "All legs must be on the same side of stop-loss" };
+              return { valid: false, code: "SPLIT_MIXED_SIDE" };
             }
             side = legSide;
           }
@@ -1529,7 +2487,7 @@
             const qty = floorToStep(legBudget / lossPerUnit, qtyStep);
 
             if (qty < minQty || qty <= 0) {
-              return { valid: false, side, reason: `Leg ${leg.index + 1} qty below minimum (${minQty})` };
+              return { valid: false, side, code: "SPLIT_LEG_MIN_QTY", legIdx: leg.index + 1, minQty };
             }
 
             const notional = Number((qty * leg.price).toFixed(2));
@@ -1554,7 +2512,18 @@
           totalQty = roundToStep(totalQty, qtyStep);
           const avgEntryPrice = roundToStep(totalNotional / totalQty, priceStep);
           const avgStopDistPct = Number(((Math.abs(avgEntryPrice - stop) / avgEntryPrice) * 100).toFixed(2));
+          const totalActualRiskUsdt = Number(totalRisk.toFixed(2));
           const rTargets = computeRTargets(avgEntryPrice, stop, side, feeRate, priceStep);
+          const takeProfit = evaluateTakeProfit({
+            entry: avgEntryPrice,
+            stop,
+            takeProfit: p.takeProfitPrice,
+            side,
+            qty: totalQty,
+            feeRate,
+            priceStep,
+            actualRiskUsdt: totalActualRiskUsdt,
+          });
 
           return {
             valid: true,
@@ -1563,266 +2532,1558 @@
             legs: legsOut,
             totalQty,
             totalNotionalUsdt: Number(totalNotional.toFixed(2)),
-            totalActualRiskUsdt: Number(totalRisk.toFixed(2)),
+            totalActualRiskUsdt,
             avgEntryPrice,
             avgStopDistPct,
+            breakevenPrice: rTargets.breakevenPrice,
             r1Price: rTargets.r1Price,
             r2Price: rTargets.r2Price,
             r3Price: rTargets.r3Price,
+            takeProfit,
             priceStep,
             qtyStep,
             minQty,
           };
         }
 
-        root.RCockpitEngine = { calculatePlan, calculateSplitPlan, roundToStep };
-      })(window);
+        function computeAtr(bars, period = 14) {
+          if (!Array.isArray(bars) || bars.length < period + 1) return 0;
+          const trs = [];
+          for (let i = 1; i < bars.length; i++) {
+            const b = bars[i];
+            const pc = bars[i - 1].c;
+            trs.push(Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc)));
+          }
+          let atr = trs.slice(0, period).reduce((a, v) => a + v, 0) / period;
+          for (let i = period; i < trs.length; i++) {
+            atr = (atr * (period - 1) + trs[i]) / period;
+          }
+          return atr > 0 && Number.isFinite(atr) ? atr : 0;
+        }
 
-      /* --- Interactive Sandbox Controller --- */
-      (function () {
-        const SYMBOLS = {
-          BTCUSDT: { base: "BTC", price: 92450.5, priceStep: 0.1, qtyStep: 0.001, tickVol: 28 },
-          ETHUSDT: { base: "ETH", price: 3285.4, priceStep: 0.01, qtyStep: 0.01, tickVol: 2.2 },
-          SOLUSDT: { base: "SOL", price: 198.65, priceStep: 0.01, qtyStep: 0.1, tickVol: 0.25 },
+        function findStructureStop(p) {
+          const bars = Array.isArray(p.bars) ? p.bars : [];
+          const entry = Number(p.entry);
+          const atr = Number(p.atr) || 0;
+          const isLong = p.side !== "SHORT";
+          const span = p.span || 3;
+          const minGap = (p.minGapAtr !== undefined ? p.minGapAtr : 0.25) * atr;
+          const buffer = (p.bufferAtr !== undefined ? p.bufferAtr : 0.1) * atr;
+          const step = Number(p.priceStep) > 0 ? Number(p.priceStep) : inferPriceStep(entry);
+          const n = bars.length;
+          if (!(entry > 0) || n < span * 2 + 2) return null;
+
+          const val = (i) => (isLong ? bars[i].l : bars[i].h);
+          const better = (a, b) => (isLong ? a < b : a > b);
+
+          const tailExtreme = new Array(n);
+          tailExtreme[n - 1] = val(n - 1);
+          for (let i = n - 2; i >= 0; i--) {
+            tailExtreme[i] = better(val(i), tailExtreme[i + 1]) ? val(i) : tailExtreme[i + 1];
+          }
+
+          const qualifies = (level) => (isLong ? level < entry - minGap : level > entry + minGap);
+          const build = (level, idx, kind) => {
+            const raw = isLong ? level - buffer : level + buffer;
+            const stop = roundToStep(Math.max(step, raw), step);
+            return {
+              stop,
+              level,
+              barsAgo: n - 1 - idx,
+              kind,
+              distPct: Number(((Math.abs(entry - stop) / entry) * 100).toFixed(2)),
+            };
+          };
+
+          for (let i = n - 1 - span; i >= span; i--) {
+            const v = val(i);
+            let isPivot = true;
+            let leftTurn = false;
+            let rightTurn = false;
+            for (let k = i - span; k <= i + span; k++) {
+              if (k === i) continue;
+              if (better(val(k), v)) {
+                isPivot = false;
+                break;
+              }
+              if (k < i && better(v, val(k))) leftTurn = true;
+              if (k > i && better(v, val(k))) rightTurn = true;
+            }
+            if (!isPivot || !leftTurn || !rightTurn) continue;
+            if (i + 1 < n && better(tailExtreme[i + 1], v)) continue;
+            if (!qualifies(v)) continue;
+            return build(v, i, "pivot");
+          }
+
+          let idx = 0;
+          for (let i = 1; i < n; i++) if (better(val(i), val(idx))) idx = i;
+          if (qualifies(val(idx))) return build(val(idx), idx, "extreme");
+          return null;
+        }
+
+        root.RCockpitEngine = {
+          computeAtr,
+          findStructureStop,
+          evaluateTakeProfit,
+          computeRPrice,
+          computeRTargets,
+          calculatePlan,
+          calculateSplitPlan,
+          floorToStep,
+          roundToStep,
+          inferPriceStep,
+          inferQtyStep,
         };
+      })(typeof window !== "undefined" ? window : globalThis);
+
+      /* --- Interactive R-Cockpit v3.2 Sandbox Controller --- */
+      (function () {
+        "use strict";
+
+        const Engine = window.RCockpitEngine;
+        const PREFS_KEY = "rcockpit_demo_prefs_v32";
+        const LEDGER_KEY = "rcockpit_demo_ledger";
+        const DEFAULT_SL_PCT_PRESETS = [1, 2];
+        const FEE_RATE = 0.0012;
+        const FEE_SHARE_WARN = 0.2;
+        const FEE_SHARE_DANGER = 0.35;
+        const MIN_HEALTHY_STOP_PCT = Number((FEE_RATE * 100 * (1 / FEE_SHARE_WARN - 1)).toFixed(2)); // 0.48%
+        const SLIDER_MIN = 0.2;
+        const KL_TTL = { "15m": 60000, "1h": 120000, "4h": 300000 };
+        const WEIGHT_PRESETS = {
+          2: { even: [50, 50], pyramid: [40, 60] },
+          3: { even: [33, 33, 34], pyramid: [25, 35, 40] },
+        };
+
+        const SYMBOLS = {
+          BTCUSDT: { base: "BTC", price: 92450.5, priceStep: 0.1, qtyStep: 0.001, tickVol: 12, volMul: 1.0 },
+          ETHUSDT: { base: "ETH", price: 3285.4, priceStep: 0.01, qtyStep: 0.01, tickVol: 0.6, volMul: 1.2 },
+          SOLUSDT: { base: "SOL", price: 198.65, priceStep: 0.01, qtyStep: 0.1, tickVol: 0.04, volMul: 1.45 },
+        };
+
+        const I18N = {
+          en: {
+            brandSub: "Interactive Web Sandbox · Chrome Native Side Panel Extension (EN / 中文)",
+            repoLink: "GitHub Repo ↗",
+            badgeMv3: "Chrome Manifest V3",
+            badgeNoKey: "Zero API Keys",
+            badgeZeroDep: "0 Dependencies",
+            topLangBtn: "中文",
+            langBtn: "中",
+            heroTitle: 'Deterministic <span>Risk-Based Sizing</span> for Futures Traders',
+            heroDesc:
+              "R-Cockpit v3.2 docks inside Chrome's Native Side Panel beside Binance Futures. Size every position strictly by max loss (net of 0.12% round-trip fee & slippage), anchor stops to swing structure or ATR, attach an optional net-of-fee take-profit, and sync silently without ever clicking submit.",
+            mockTitle: "Simulated Binance Futures Order Ticket (DOM Sync Target)",
+            tickToggleLabel: "Simulate live ticks",
+            mockQtyLabel: "Order Quantity",
+            mockEntryLabel: "Order Price / Type",
+            mockSlLabel: "Stop-Loss Trigger",
+            mockSlMark: "Mark Price",
+            mockTpLabel: "Take-Profit Trigger",
+            mockTpOpt: "Optional",
+            mockRiskLabel: "Notional / Worst-Case Risk (incl. 0.12% fee)",
+            mockNetTpLabel: "Est. Net TP Profit",
+            mockSubmitIdle: "Simulate Place Order (Triggers Auto-Unlock & Logs Risk)",
+            mockHintIdle:
+              "Click <strong>Lock &amp; Live Sync</strong> in the side panel on the right to watch real-time focus-safe syncing as price ticks.",
+            mockHintActive:
+              '<span style="color:var(--green)">● Focus-safe live sync active.</span> Order quantity recalculates automatically on every price tick.',
+            mockHintUnlocked: "Unlocked. Edit fields freely or lock again to resume live sync.",
+            mockHintSubmitted:
+              '<span style="color:var(--gold)">✓ Order submitted!</span> Side panel automatically unlocked and recorded the trade to the ledger.',
+            relHeading: "What's New in v3.2",
+            relKbd: "Keys: 1–5 Stop · Shift = Mirror · M/L · Enter/Esc",
+            relItems: [
+              "Optional Take-Profit with net-of-fee 1.5R / 2R / 3R chips & live R:R",
+              "Editable mirrored SL % presets (default -2 -1 +1 +2, click ✎ or double-click)",
+              "Swing L/H structure (+0.1×ATR buffer) & 1×/2×ATR stops (15m / 1h / 4h)",
+              "Fee erosion (≥20% / ≥35%) & ATR noise (<0.5× / <0.3×) inline guards",
+              "Adaptive magnetic-snap stop slider (0.2% up to 80%) with visual ticks",
+              "Pre-stop LONG/SHORT bias toggle & mirrored SL/TP flip across entry",
+            ],
+            f1Title: "Net-of-Fee Precision",
+            f1Desc:
+              "Floors contracts to exchange <code>stepSize</code> after factoring in 0.12% round-trip fee + slippage so worst-case stop-out stays strictly under budget.",
+            f2Title: "Multi-Leg Risk Scaling",
+            f2Desc:
+              "Split 2 or 3 limit entries under one shared stop-loss and optional take-profit with Even or Pyramid weighting while capping full-fill risk.",
+            f3Title: "Zero Custody by Design",
+            f3Desc:
+              "No API keys, no backend server, no telemetry. Only populates DOM fields—order execution remains 100% manual.",
+            installTitle: "Install the Chrome Extension (10 seconds)",
+            installSteps: [
+              "Clone the GitHub repository or download the latest release archive.",
+              "Open <code>chrome://extensions/</code> and enable <strong>Developer mode</strong>.",
+              "Click <strong>Load unpacked</strong> and select the project directory.",
+              "Open Binance Futures and press <code>Alt + R</code> to dock R-Cockpit.",
+            ],
+            footerLeft: "R-Cockpit v3.2 · Deterministic Sizing Engine (Zero Dependencies)",
+            footerRight: "All calculations run 100% client-side. Klines use public read-only data with offline demo fallback.",
+            connSandbox: "Sandbox",
+            connLiveKl: "Live Klines",
+            singleTab: "Single Sizing",
+            splitTab: "Split Scaling",
+            limit: "Limit",
+            market: "Market",
+            long: "LONG",
+            short: "SHORT",
+            entryLabel: "Entry Price",
+            entryPlaceholder: "Follows live mark",
+            liveChip: "Last",
+            stopSingle: "Stop Loss",
+            stopSplit: "Unified Stop",
+            stopPlaceholder: "Stop price (scroll / ↑↓ nudge)",
+            tpLabel: "Take Profit",
+            tpOptTag: "opt",
+            tpPlaceholder: "Optional · price or tap R",
+            wrongSide: "Wrong side",
+            wrongSideHint: "Take-profit must be on the profitable side of entry (ignored for sizing)",
+            tpNegFeeHint: "Est. 0.12% fee exceeds TP profit (net profit ≤ 0)",
+            riskSingle: "Max Loss (USDT)",
+            riskSplit: "Total Max Loss (USDT)",
+            feeBufTag: "0.12% fee buffer",
+            legs2: "2 Legs",
+            legs3: "3 Legs",
+            even: "Even",
+            pyramid: "Pyramid",
+            autoLadder: "⚡Ladder",
+            fill: "Fill",
+            legPh: ["Leg 1 price", "Leg 2 price", "Leg 3 price"],
+            enterSlPrompt: "Enter stop-loss to size",
+            equalStop: "Entry and stop-loss cannot be equal",
+            belowMinQty: (m) => `Stop too wide or budget too small (min ${m})`,
+            splitMissing: "Fill leg prices + unified stop",
+            splitMinLegs: "Enter at least 2 valid leg prices",
+            splitEqualStop: (n) => `Leg ${n} cannot equal stop-loss`,
+            splitMixedSide: "All legs must be on the same side of stop",
+            splitLegMinQty: (n, m) => `Leg ${n} qty below minimum (${m})`,
+            feeSubDefault: "0.12% round-trip fee buffer on",
+            notionalPrefix: "Notional",
+            realLossPrefix: "Net risk",
+            netProfitPrefix: "Net",
+            avgWord: "Avg",
+            totalLossWord: "Risk",
+            lockIdle: "⚡ Lock & Live Sync",
+            lockActive: "🔒 Locked · Live Syncing (Click to Unlock)",
+            hintIdle: "Enter Lock · 1–5 Stop · M/L Mode",
+            hintActive: "Silent sync active · Auto-unlocks on fill",
+            r1Label: "1R Breakeven",
+            r2Label: "2R Target",
+            r3Label: "3R Target",
+            ledgerTitle: "Risk Ledger",
+            manualLog: "+ Log",
+            clear: "Clear",
+            tradesUnit: "tr",
+            ledgerEmpty: 'Orders submitted while locked log automatically.<br />Or tap "+ Log" to record the active plan.',
+            scrubberTitle: "Drag to fine-tune stop distance (snaps near ticks)",
+            sidePillTitle: "Click to mirror-flip LONG / SHORT (or toggle bias before stop)",
+            splitSideTitle: "Click to mirror-flip split legs, stop-loss & TP",
+            clearTpTitle: "Clear take profit",
+            demoSrcTag: "demo fallback",
+            liveSrcTag: "Binance live",
+          },
+          zh: {
+            brandSub: "在线交互沙盒 · Chrome 原生侧边栏合约风控插件 (EN / 中文)",
+            repoLink: "GitHub 仓库 ↗",
+            badgeMv3: "Chrome Manifest V3",
+            badgeNoKey: "零 API 密钥",
+            badgeZeroDep: "零外部依赖",
+            topLangBtn: "EN",
+            langBtn: "EN",
+            heroTitle: '为合约交易者打造的 <span>确定性以损定仓</span> 驾驶舱',
+            heroDesc:
+              "R-Cockpit v3.2 停靠在币安合约旁的 Chrome 原生侧边栏。按最大可承受亏损（内置 0.12% 往返费+滑点）精确算仓，支持前低/前高与 ATR 快捷止损、可选净盈亏比止盈，并在锁定后无感联动下单表单，绝不代点下单。",
+            mockTitle: "模拟币安合约下单面板（DOM 联动目标）",
+            tickToggleLabel: "模拟实时行情跳动",
+            mockQtyLabel: "委托数量",
+            mockEntryLabel: "委托价格 / 类型",
+            mockSlLabel: "止损触发价",
+            mockSlMark: "标记价格",
+            mockTpLabel: "止盈触发价",
+            mockTpOpt: "可选",
+            mockRiskLabel: "名义价值 / 含费最大亏损 (0.12%)",
+            mockNetTpLabel: "预计止盈净赚",
+            mockSubmitIdle: "模拟点击下单（触发自动解锁并记入风控账本）",
+            mockHintIdle:
+              "点击右侧面板的 <strong>锁定联动</strong>，即可观察价格跳动时仓位数量与止盈/止损的无感实时同步。",
+            mockHintActive:
+              '<span style="color:var(--green)">● 无感实时联动已开启。</span> 委托数量随价格跳动自动重算，绝不抢占输入焦点。',
+            mockHintUnlocked: "已解除锁定。可自由修改参数，或再次锁定恢复同步。",
+            mockHintSubmitted:
+              '<span style="color:var(--gold)">✓ 检测到模拟下单！</span> 侧边栏已自动解锁并将本次计划记入今日账本。',
+            relHeading: "v3.2 核心更新",
+            relKbd: "快捷键：1–5 设止损 · Shift 反向 · M/L · Enter/Esc",
+            relItems: [
+              "可选止盈价：支持净费 1.5R / 2R / 3R 快捷填入与实时净盈亏比",
+              "可编辑对称止损 % 预设（默认 -2 -1 +1 +2，点 ✎ 或双击编辑）",
+              "结构止损 前低/前高（外放 0.1×ATR）与 1×/2×ATR（15m / 1h / 4h）",
+              "费率侵蚀（≥20% / ≥35%）与 ATR 噪音（<0.5× / <0.3×）内联预警",
+              "自适应磁吸止损滑块（0.2% 最高扩至 80%）+ 可视化刻度吸附",
+              "未设止损前支持 多/空 预设偏向切换，镜像翻转同步翻转止盈",
+            ],
+            f1Title: "含费精确向下取整",
+            f1Desc:
+              "扣除 0.12% 往返手续费与滑点缓冲后按交易所 <code>stepSize</code> 向下取整，确保最坏止损严格不超预算。",
+            f2Title: "分批建仓总风险封顶",
+            f2Desc:
+              "支持 2 档 / 3 档限价分批，共享统一止损与可选止盈，均分 / 金字塔权重下满仓亏损严格封顶。",
+            f3Title: "零托管本地运行",
+            f3Desc:
+              "无需 API Key、无后端服务器、无埋点上报。仅辅助回填表单数值，最终下单 100% 手动确认。",
+            installTitle: "10 秒安装 Chrome 扩展",
+            installSteps: [
+              "克隆 GitHub 仓库或下载最新发行压缩包。",
+              "打开 <code>chrome://extensions/</code> 并开启右上角 <strong>开发者模式</strong>。",
+              "点击 <strong>加载已解压的扩展程序</strong> 并选择项目根目录。",
+              "打开币安合约页面，按 <code>Alt + R</code> 呼出 R-Cockpit 侧边栏。",
+            ],
+            footerLeft: "R-Cockpit v3.2 · 确定性以损定仓引擎（零外部依赖）",
+            footerRight: "所有计算均在本地浏览器完成；K 线优先拉取币安公开只读接口，离线/受限时自动切换内置模拟 K 线。",
+            connSandbox: "沙盒模拟",
+            connLiveKl: "实时 K 线",
+            singleTab: "单笔以损定仓",
+            splitTab: "分批建仓",
+            limit: "限价",
+            market: "市价",
+            long: "做多",
+            short: "做空",
+            entryLabel: "入场价",
+            entryPlaceholder: "自动跟随现价",
+            liveChip: "现价",
+            stopSingle: "止损价",
+            stopSplit: "统一止损价",
+            stopPlaceholder: "输入止损价（支持滚轮/↑↓微调）",
+            tpLabel: "止盈价",
+            tpOptTag: "可选",
+            tpPlaceholder: "可选 · 手输或点 R 倍数",
+            wrongSide: "方向反了",
+            wrongSideHint: "止盈价须在入场价盈利侧（不影响以损定仓）",
+            tpNegFeeHint: "预计 0.12% 往返费用高于止盈空间（净收益 ≤ 0）",
+            riskSingle: "最大亏损 (U)",
+            riskSplit: "总最大亏损 (U)",
+            feeBufTag: "内置 0.12% 费率缓冲",
+            legs2: "2 档",
+            legs3: "3 档",
+            even: "均分",
+            pyramid: "金字塔",
+            autoLadder: "⚡阶梯",
+            fill: "填入",
+            legPh: ["第 1 档入场价", "第 2 档入场价", "第 3 档入场价"],
+            enterSlPrompt: "输入止损价算仓位",
+            equalStop: "入场价与止损价不能相同",
+            belowMinQty: (m) => `止损过宽或金额过小（低于最小量 ${m}）`,
+            splitMissing: "填写各档价格 + 统一止损",
+            splitMinLegs: "至少填写 2 档有效入场价",
+            splitEqualStop: (n) => `第 ${n} 档入场价不能等于止损价`,
+            splitMixedSide: "所有分批入场价必须在止损价同侧",
+            splitLegMinQty: (n, m) => `第 ${n} 档分配量低于最小下单量 (${m})`,
+            feeSubDefault: "内置 0.12% 往返费+滑点",
+            notionalPrefix: "名义",
+            realLossPrefix: "含费实亏",
+            netProfitPrefix: "净赚",
+            avgWord: "均价",
+            totalLossWord: "总亏",
+            lockIdle: "⚡ 锁定联动模拟盘",
+            lockActive: "🔒 实时联动中 · 点击解锁",
+            hintIdle: "Enter 锁定 · 1–5 止损 · M/L 切换",
+            hintActive: "实时无感同步中 · 下单自动解锁",
+            r1Label: "1R 推保本",
+            r2Label: "2R 目标",
+            r3Label: "3R 目标",
+            ledgerTitle: "今日风控账本",
+            manualLog: "+ 记",
+            clear: "清空",
+            tradesUnit: "笔",
+            ledgerEmpty: "锁定联动并在模拟盘下单后自动记录<br />也可点右上角「+ 记」手动记录",
+            scrubberTitle: "拖动丝滑精调止损距离（靠近刻度自动吸附）",
+            sidePillTitle: "点击镜像翻转多空止损/止盈（未填止损时切换预设方向）",
+            splitSideTitle: "点击镜像翻转分批入场价、止损与止盈",
+            clearTpTitle: "清空止盈价",
+            demoSrcTag: "内置模拟",
+            liveSrcTag: "币安实时",
+          },
+        };
+
+        function readJsonStorage(key, fallback) {
+          try {
+            const raw = localStorage.getItem(key);
+            return raw ? JSON.parse(raw) : fallback;
+          } catch (_) {
+            return fallback;
+          }
+        }
+
+        function writeJsonStorage(key, val) {
+          try {
+            localStorage.setItem(key, JSON.stringify(val));
+          } catch (_) {}
+        }
+
+        function normalizeSlPctPresets(raw) {
+          if (!Array.isArray(raw) || raw.length !== 2) return [...DEFAULT_SL_PCT_PRESETS];
+          const parsed = raw.map((v) => Math.round(Math.abs(Number(v)) * 100) / 100);
+          if (parsed.some((v) => !Number.isFinite(v) || v < 0.05 || v > 80)) return [...DEFAULT_SL_PCT_PRESETS];
+          if (parsed[0] === parsed[1]) return [...DEFAULT_SL_PCT_PRESETS];
+          return parsed[0] < parsed[1] ? parsed : [parsed[1], parsed[0]];
+        }
+
+        const savedPrefs = readJsonStorage(PREFS_KEY, {});
+        const prefs = {
+          lang: savedPrefs.lang === "zh" ? "zh" : "en",
+          slPctPresets: normalizeSlPctPresets(savedPrefs.slPctPresets),
+          atrTf: KL_TTL[savedPrefs.atrTf] ? savedPrefs.atrTf : "1h",
+          maxLossUsdt: Number(savedPrefs.maxLossUsdt) > 0 ? Number(savedPrefs.maxLossUsdt) : 300,
+        };
+
+        function persistPrefs() {
+          writeJsonStorage(PREFS_KEY, prefs);
+        }
 
         const state = {
           symbol: "BTCUSDT",
+          anchorPrice: SYMBOLS.BTCUSDT.price,
           livePrice: SYMBOLS.BTCUSDT.price,
           mode: "single",
           orderType: "market",
           splitLegs: 2,
           splitWeight: "even",
           locked: false,
+          userTouched: false,
+          lastSideBias: "LONG",
+          stopSource: null,
+          tpSource: null,
+          sliderDragging: false,
+          sliderTicks: [],
           lastSinglePlan: null,
           lastSplitPlan: null,
-          ledger: JSON.parse(localStorage.getItem("rcockpit_demo_ledger") || "[]"),
+          kl: { key: "", ts: 0, bars: [], atr: 0, source: "fallback" },
+          klLoading: null,
+          ledger: Array.isArray(readJsonStorage(LEDGER_KEY, [])) ? readJsonStorage(LEDGER_KEY, []) : [],
         };
 
         const $ = (id) => document.getElementById(id);
+        const t = (key) => (I18N[prefs.lang] || I18N.en)[key];
+        const isEn = () => prefs.lang !== "zh";
+
+        const slPctChips = $("slPctChips");
+        const slPctBtns = Array.from(document.querySelectorAll("[data-slpct]"));
+        const editSlPctBtn = $("editSlPctBtn");
+        const slPctEditor = $("slPctEditor");
+        const slPctInputs = [$("slPctInput0"), $("slPctInput1")];
+        const saveSlPctBtn = $("saveSlPctBtn");
+        const structStopBtn = $("structStopBtn");
+        const atrBtns = [$("atr1Btn"), $("atr2Btn")];
+        const tfBtns = Array.from(document.querySelectorAll(".tf-btn"));
+        const tpBtns = Array.from(document.querySelectorAll("[data-tpr]"));
+        const clearTpBtn = $("clearTpBtn");
+        const tpInput = $("tpInput");
+        const tpMetaTag = $("tpMetaTag");
+        const tpHint = $("tpHint");
+        const stopInput = $("stopInput");
+        const stopPctTag = $("stopPctTag");
+        const stopHint = $("stopHint");
+        const slSlider = $("slSlider");
+        const sliderTicksEl = $("sliderTicks");
+        const slMinTxt = $("slMinTxt");
+        const slMaxTxt = $("slMaxTxt");
+        const entryInput = $("entryInput");
+        const entryWrap = $("entryWrap");
+        const riskInput = $("riskInput");
+        const sidePill = $("sidePill");
+        const splitSidePill = $("splitSidePill");
+        const legInputs = [$("legPrice0"), $("legPrice1"), $("legPrice2")];
+        const legWeights = [$("legWeight0"), $("legWeight1"), $("legWeight2")];
+        const legQtys = [$("legQty0"), $("legQty1"), $("legQty2")];
+        const legFillBtns = [$("legFill0"), $("legFill1"), $("legFill2")];
+        const toastBox = $("toastBox");
+
+        let toastTimer = null;
+        let tickFlashTimer = null;
+
+        function parseCleanNumber(str) {
+          if (!str) return 0;
+          const cleaned = String(str).replace(/,/g, "").trim();
+          const m = cleaned.match(/^-?\d+(\.\d+)?/);
+          return m ? Number(m[0]) : 0;
+        }
+
+        function stepDecimals(step) {
+          return step < 0.01 ? 3 : step < 0.1 ? 2 : step < 1 ? 1 : 0;
+        }
 
         function fmt(val, step) {
           if (!Number.isFinite(val)) return "--";
-          const dec = step < 0.01 ? 3 : step < 0.1 ? 2 : step < 1 ? 1 : 0;
-          return val.toFixed(dec);
+          return Number(val).toFixed(stepDecimals(step));
         }
 
-        function showToast(msg) {
-          $("toastBox").textContent = msg;
-          clearTimeout(showToast._t);
-          showToast._t = setTimeout(() => ($("toastBox").textContent = ""), 2200);
+        function fmtDisplay(val, step) {
+          if (!(val > 0) || !Number.isFinite(val)) return "--";
+          const dec = stepDecimals(step);
+          return val >= 1000
+            ? val.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec })
+            : val.toFixed(dec);
+        }
+
+        function formatPctVal(v) {
+          return String(Math.round(v * 100) / 100);
+        }
+
+        function niceCeil(v) {
+          if (v <= 10) return Math.ceil(v);
+          if (v <= 20) return Math.ceil(v / 2) * 2;
+          return Math.ceil(v / 5) * 5;
+        }
+
+        function showToast(msg, isWarn = false) {
+          toastBox.textContent = msg;
+          toastBox.classList.toggle("warn", isWarn);
+          toastBox.classList.remove("show");
+          void toastBox.offsetWidth;
+          toastBox.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => toastBox.classList.remove("show"), 2800);
+        }
+
+        function copyText(str, label) {
+          if (!str || str === "--") return;
+          navigator.clipboard?.writeText(String(str)).catch(() => {});
+          showToast(isEn() ? `Copied${label ? " " + label : ""}: ${str}` : `已复制${label ? " " + label : ""}：${str}`);
+        }
+
+        function flashChip(el) {
+          if (!el) return;
+          el.classList.remove("key-flash");
+          void el.offsetWidth;
+          el.classList.add("key-flash");
+          setTimeout(() => el.classList.remove("key-flash"), 340);
+        }
+
+        function flashPriceTick(oldP, newP) {
+          if (!(oldP > 0) || !(newP > 0) || oldP === newP) return;
+          const el = $("livePx");
+          el.classList.remove("tick-up", "tick-down");
+          void el.offsetWidth;
+          el.classList.add(newP > oldP ? "tick-up" : "tick-down");
+          clearTimeout(tickFlashTimer);
+          tickFlashTimer = setTimeout(() => el.classList.remove("tick-up", "tick-down"), 320);
+        }
+
+        // --- Deterministic Offline / CORS Fallback Klines ---
+        function seededRng(seedStr) {
+          let h = 2166136261 >>> 0;
+          for (let i = 0; i < seedStr.length; i++) {
+            h ^= seedStr.charCodeAt(i);
+            h = Math.imul(h, 16777619);
+          }
+          return function () {
+            h += 0x6d2b79f5;
+            let r = Math.imul(h ^ (h >>> 15), 1 | h);
+            r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
+            return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+          };
+        }
+
+        function generateFallbackBars(sym, tf, anchor) {
+          const cfg = SYMBOLS[sym] || SYMBOLS.BTCUSDT;
+          const step = cfg.priceStep;
+          const baseTfVol = tf === "15m" ? 0.0046 : tf === "4h" ? 0.02 : 0.0105;
+          const v = baseTfVol * cfg.volMul;
+          const rand = seededRng(`${sym}|${tf}`);
+          const n = 150;
+          const bars = [];
+
+          // Smooth historical oscillation with realistic candle ranges
+          for (let i = 0; i < 126; i++) {
+            const wave = Math.sin(i * 0.21) * 1.45 * v + Math.cos(i * 0.083) * 0.9 * v;
+            const jitter = (rand() - 0.5) * 0.75 * v;
+            const mid = anchor * (1 + wave + jitter);
+            const up = (0.42 + rand() * 0.52) * v * anchor;
+            const dn = (0.42 + rand() * 0.52) * v * anchor;
+            const cOff = (rand() - 0.5) * 0.55 * v * anchor;
+            const c = Engine.roundToStep(Math.max(step, mid + cOff), step);
+            const h = Engine.roundToStep(Math.max(c + step, mid + up), step);
+            const l = Engine.roundToStep(Math.max(step, Math.min(c - step, mid - dn)), step);
+            bars.push({ h, l, c });
+          }
+
+          // Sculpt final 24 bars (126..149) with unbroken confirmed pivot high (131) & pivot low (141)
+          const tailOffsets = [
+            0.35, 0.72, 1.05, 1.42, 1.85, 2.38, 1.72, 1.18, 0.62, 0.08,
+            -0.46, -0.94, -1.32, -1.64, -1.92, -2.26, -1.58, -1.04, -0.58, -0.26,
+            -0.08, 0.14, 0.05, 0.0,
+          ];
+          for (let j = 0; j < tailOffsets.length; j++) {
+            const idx = 126 + j;
+            const off = tailOffsets[j];
+            const isSwingHigh = idx === 131;
+            const isSwingLow = idx === 141;
+            const isLast = idx === n - 1;
+            const spread = (0.44 + rand() * 0.22) * v;
+            let cRel = isLast ? 0 : off * 0.86;
+            let hRel = isSwingHigh ? 2.52 * v : off * v + spread;
+            let lRel = isSwingLow ? -2.42 * v : off * v - spread;
+            if (!isSwingHigh && idx > 127) hRel = Math.min(hRel, 2.08 * v);
+            if (!isSwingLow && idx > 137) lRel = Math.max(lRel, -1.98 * v);
+            if (idx >= 145) {
+              hRel = Math.min(hRel, 0.95 * v);
+              lRel = Math.max(lRel, -0.95 * v);
+            }
+            cRel = isLast ? 0 : Math.max(lRel + 0.08 * v, Math.min(hRel - 0.08 * v, cRel * v));
+            const c = Engine.roundToStep(Math.max(step, anchor * (1 + cRel)), step);
+            const h = Engine.roundToStep(Math.max(c + step, anchor * (1 + hRel)), step);
+            const l = Engine.roundToStep(Math.max(step, Math.min(c - step, anchor * (1 + lRel))), step);
+            bars.push({ h, l, c });
+          }
+
+          return bars;
+        }
+
+        const klKey = () => `${state.symbol}|${prefs.atrTf}`;
+        const getAtr = () => (state.kl.key === klKey() ? state.kl.atr : 0);
+        const getBars = () => (state.kl.key === klKey() ? state.kl.bars : []);
+        const klLiveFresh = () =>
+          state.kl.key === klKey() &&
+          state.kl.source === "live" &&
+          state.kl.atr > 0 &&
+          Date.now() - state.kl.ts < (KL_TTL[prefs.atrTf] || 120000);
+
+        function seedFallbackKlines() {
+          const key = klKey();
+          const bars = generateFallbackBars(state.symbol, prefs.atrTf, state.anchorPrice);
+          const atr = Engine.computeAtr(bars.slice(0, -1), 14);
+          state.kl = { key, ts: Date.now(), bars, atr, source: "fallback" };
+          updateConnBadge();
+        }
+
+        function updateConnBadge() {
+          const live = state.kl.key === klKey() && state.kl.source === "live";
+          $("connText").textContent = live ? t("connLiveKl") : t("connSandbox");
+        }
+
+        function loadKlines(force = false) {
+          const key = klKey();
+          if (state.kl.key !== key) seedFallbackKlines();
+          if (!force && klLiveFresh()) return Promise.resolve(true);
+          if (state.klLoading && state.klLoading.key === key) return state.klLoading.promise;
+          const [sym, tf] = key.split("|");
+
+          const promise = (async () => {
+            const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+            const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+            try {
+              const resp = await fetch(
+                `https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(sym)}&interval=${tf}&limit=150`,
+                ctrl ? { signal: ctrl.signal } : undefined
+              );
+              if (!resp.ok) throw new Error("HTTP");
+              const raw = await resp.json();
+              const bars = (Array.isArray(raw) ? raw : [])
+                .map((r) => ({ h: Number(r[2]), l: Number(r[3]), c: Number(r[4]) }))
+                .filter((b) => b.h > 0 && b.l > 0 && b.c > 0);
+              const atr = Engine.computeAtr(bars.slice(0, -1), 14);
+              if (!(atr > 0) || klKey() !== key) return false;
+
+              const lastClose = bars[bars.length - 1].c;
+              const cfg = SYMBOLS[sym];
+              if (!state.userTouched && !state.locked && lastClose > 0) {
+                state.anchorPrice = Engine.roundToStep(lastClose, cfg.priceStep);
+                state.livePrice = state.anchorPrice;
+                applySymbolDefaultPrices(cfg);
+              }
+              state.kl = { key, ts: Date.now(), bars, atr, source: "live" };
+              updateConnBadge();
+              render();
+              return true;
+            } catch (_) {
+              if (state.kl.key !== key) seedFallbackKlines();
+              updateConnBadge();
+              refreshStopAids();
+              return false;
+            } finally {
+              if (timer) clearTimeout(timer);
+              if (state.klLoading && state.klLoading.key === key) state.klLoading = null;
+            }
+          })();
+
+          state.klLoading = { key, promise };
+          return promise;
+        }
+
+        function currentBase() {
+          return state.mode === "split"
+            ? parseCleanNumber(legInputs[0].value) || state.livePrice
+            : state.orderType === "market"
+            ? state.livePrice
+            : parseCleanNumber(entryInput.value) || state.livePrice;
+        }
+
+        function currentSide() {
+          const plan = state.mode === "split" ? state.lastSplitPlan : state.lastSinglePlan;
+          return plan && plan.valid ? plan.side : state.lastSideBias || "LONG";
+        }
+
+        function priceAtDist(base, distAbs, side, step) {
+          const raw = side === "SHORT" ? base + distAbs : base - distAbs;
+          return Math.max(step, Engine.roundToStep(raw, step));
+        }
+
+        function getStopCandidates(side) {
+          const base = currentBase();
+          if (!(base > 0)) return { base: 0, list: [] };
+          const step = SYMBOLS[state.symbol].priceStep;
+          const [near, far] = normalizeSlPctPresets(prefs.slPctPresets);
+          const sign = side === "SHORT" ? 1 : -1;
+          const list = [];
+          for (const pct of [near, far]) {
+            const signed = sign * pct;
+            list.push({
+              source: `pct:${signed}`,
+              kind: "pct",
+              price: Math.max(step, Engine.roundToStep(base * (1 + signed / 100), step)),
+            });
+          }
+          const atr = getAtr();
+          if (atr > 0) {
+            for (const mult of [1, 2]) {
+              list.push({ source: `atr:${mult}`, kind: "atr", price: priceAtDist(base, atr * mult, side, step) });
+            }
+            const st = Engine.findStructureStop({
+              bars: getBars(),
+              entry: base,
+              side,
+              atr,
+              priceStep: step,
+            });
+            if (st) list.push({ source: "struct", kind: "struct", price: st.stop, meta: st });
+          }
+          list.forEach((c) => {
+            c.distPct = (Math.abs(base - c.price) / base) * 100;
+          });
+          return { base, step, atr, list };
+        }
+
+        function chipForSource(source) {
+          if (!source) return null;
+          if (source === "struct") return structStopBtn;
+          if (source.startsWith("atr:")) return atrBtns[Number(source.slice(4)) - 1] || null;
+          if (source.startsWith("pct:")) {
+            const v = Number(source.slice(4));
+            return slPctBtns.find((b) => Number(b.dataset.slpct) === v) || null;
+          }
+          return null;
+        }
+
+        function applyStopPrice(price, source) {
+          if (!(price > 0)) return;
+          const cfg = SYMBOLS[state.symbol];
+          state.userTouched = true;
+          stopInput.value = fmt(price, cfg.priceStep);
+          state.stopSource = source || null;
+          render();
+        }
+
+        async function applyStopKey(key, opposite = false) {
+          const base = currentBase();
+          if (!(base > 0)) return;
+          let side = currentSide();
+          if (opposite) side = side === "LONG" ? "SHORT" : "LONG";
+          const sourceByKey = { 3: "struct", 4: "atr:1", 5: "atr:2" };
+          let source;
+          if (key === 1 || key === 2) {
+            const pct = normalizeSlPctPresets(prefs.slPctPresets)[key - 1];
+            source = `pct:${side === "SHORT" ? pct : -pct}`;
+          } else {
+            source = sourceByKey[key];
+            if (!source) return;
+            if (state.kl.key !== klKey()) seedFallbackKlines();
+          }
+          const cand = getStopCandidates(side).list.find((c) => c.source === source);
+          if (!cand) {
+            if (source === "struct") {
+              showToast(
+                isEn()
+                  ? `No valid swing ${side === "LONG" ? "low" : "high"} beyond entry on ${prefs.atrTf}`
+                  : `${prefs.atrTf} 内暂无有效${side === "LONG" ? "前低" : "前高"}，可切换周期`,
+                true
+              );
+            }
+            return;
+          }
+          applyStopPrice(cand.price, source);
+          flashChip(chipForSource(source));
+        }
+
+        // --- Editable Mirrored SL % Presets ---
+        function renderSlPctChips() {
+          const [near, far] = normalizeSlPctPresets(prefs.slPctPresets);
+          const items = [
+            { pct: -far, label: `-${formatPctVal(far)}` },
+            { pct: -near, label: `-${formatPctVal(near)}` },
+            { pct: near, label: `+${formatPctVal(near)}` },
+            { pct: far, label: `+${formatPctVal(far)}` },
+          ];
+          slPctBtns.forEach((btn, idx) => {
+            const item = items[idx];
+            if (!item) return;
+            btn.dataset.slpct = String(item.pct);
+            btn.textContent = item.label;
+            btn.title = isEn()
+              ? `Set stop to ${item.label}% · Key ${btn.dataset.skey} · Double-click to edit`
+              : `设为 ${item.label}% 止损 · 快捷键 ${btn.dataset.skey} · 双击编辑`;
+          });
+          editSlPctBtn.title = isEn()
+            ? "Edit stop-loss % presets (or double-click chip)"
+            : "自定义止损百分比（也可双击数字）";
+          saveSlPctBtn.title = isEn() ? "Save (Enter)" : "保存 (Enter)";
+        }
+
+        function openSlPctEditor(focusIdx = 0) {
+          const [near, far] = normalizeSlPctPresets(prefs.slPctPresets);
+          slPctInputs[0].value = formatPctVal(near);
+          slPctInputs[1].value = formatPctVal(far);
+          slPctChips.classList.add("hidden");
+          slPctEditor.classList.remove("hidden");
+          const target = slPctInputs[focusIdx === 1 ? 1 : 0];
+          target.focus();
+          target.select();
+        }
+
+        function closeSlPctEditor(commit, silentInvalid = false) {
+          if (slPctEditor.classList.contains("hidden")) return;
+          if (!commit) {
+            slPctEditor.classList.add("hidden");
+            slPctChips.classList.remove("hidden");
+            return;
+          }
+          const v0 = Math.round(Math.abs(parseCleanNumber(slPctInputs[0].value)) * 100) / 100;
+          const v1 = Math.round(Math.abs(parseCleanNumber(slPctInputs[1].value)) * 100) / 100;
+          const bad0 = !Number.isFinite(v0) || v0 < 0.05 || v0 > 80;
+          const bad1 = !Number.isFinite(v1) || v1 < 0.05 || v1 > 80;
+
+          if (bad0 || bad1) {
+            if (!silentInvalid) {
+              showToast(isEn() ? "Enter values between 0.05 and 80" : "请输入 0.05–80 之间的百分比", true);
+              const target = slPctInputs[bad0 ? 0 : 1];
+              target.focus();
+              target.select();
+              return;
+            }
+            slPctEditor.classList.add("hidden");
+            slPctChips.classList.remove("hidden");
+            return;
+          }
+          if (v0 === v1) {
+            if (!silentInvalid) {
+              showToast(isEn() ? "Two percentages must differ" : "两个百分比不能相同", true);
+              slPctInputs[1].focus();
+              slPctInputs[1].select();
+              return;
+            }
+            slPctEditor.classList.add("hidden");
+            slPctChips.classList.remove("hidden");
+            return;
+          }
+
+          const next = v0 < v1 ? [v0, v1] : [v1, v0];
+          const prev = normalizeSlPctPresets(prefs.slPctPresets);
+          const changed = next[0] !== prev[0] || next[1] !== prev[1];
+          prefs.slPctPresets = next;
+          persistPrefs();
+          renderSlPctChips();
+          refreshStopAids();
+          slPctEditor.classList.add("hidden");
+          slPctChips.classList.remove("hidden");
+          if (changed) {
+            showToast(
+              isEn()
+                ? `Stop presets saved: ±${formatPctVal(next[0])}% / ±${formatPctVal(next[1])}%`
+                : `止损快捷按钮已保存：±${formatPctVal(next[0])}% / ±${formatPctVal(next[1])}%`
+            );
+          }
+        }
+
+        function updateStopHint(base, stop, atr) {
+          if (!(base > 0) || !(stop > 0) || base === stop) {
+            stopHint.classList.add("hidden");
+            return;
+          }
+          const diff = Math.abs(base - stop);
+          const fee = ((base + stop) / 2) * FEE_RATE;
+          const feeShare = fee / (diff + fee);
+          const atrMult = atr > 0 ? diff / atr : null;
+          const parts = [];
+          let level = 0;
+
+          if (feeShare >= FEE_SHARE_WARN) {
+            const pctTxt = Math.round(feeShare * 100);
+            level = Math.max(level, feeShare >= FEE_SHARE_DANGER ? 2 : 1);
+            parts.push(
+              isEn()
+                ? `Fees eat ${pctTxt}% of risk (keep stop ≥ ${MIN_HEALTHY_STOP_PCT}%)`
+                : `费用吃掉 ${pctTxt}% 风险额（止损建议 ≥ ${MIN_HEALTHY_STOP_PCT}%）`
+            );
+          }
+          if (atrMult !== null && atrMult < 0.5) {
+            level = Math.max(level, atrMult < 0.3 ? 2 : 1);
+            parts.push(
+              isEn()
+                ? `only ${atrMult.toFixed(1)}×ATR(${prefs.atrTf}) — normal noise can hit it`
+                : `仅 ${atrMult.toFixed(1)}×ATR(${prefs.atrTf})，正常波动就可能扫损`
+            );
+          }
+
+          if (!parts.length) {
+            stopHint.classList.add("hidden");
+            return;
+          }
+          stopHint.textContent = `⚠ ${parts.join(" · ")}`;
+          stopHint.classList.toggle("danger", level >= 2);
+          stopHint.classList.remove("hidden");
+        }
+
+        function refreshStopAids() {
+          const en = isEn();
+          const cfg = SYMBOLS[state.symbol];
+          const side = currentSide();
+          const { base, list } = getStopCandidates(side);
+          const atr = getAtr();
+          const atrPct = atr > 0 && base > 0 ? (atr / base) * 100 : 0;
+          const stop = parseCleanNumber(stopInput.value);
+          const curDist = base > 0 && stop > 0 && stop !== base ? (Math.abs(base - stop) / base) * 100 : 0;
+          const srcLabel = state.kl.source === "live" ? t("liveSrcTag") : t("demoSrcTag");
+
+          tfBtns.forEach((b) => b.classList.toggle("active", b.dataset.tf === prefs.atrTf));
+
+          const sign = side === "SHORT" ? "+" : "-";
+          const structCand = list.find((c) => c.source === "struct");
+          structStopBtn.textContent = side === "SHORT" ? (en ? "Swing H" : "前高") : en ? "Swing L" : "前低";
+          structStopBtn.classList.toggle("pending", !structCand);
+          if (structCand) {
+            const m = structCand.meta;
+            structStopBtn.title = en
+              ? `Stop ${fmtDisplay(structCand.price, cfg.priceStep)} (${sign}${structCand.distPct.toFixed(2)}%) · ${prefs.atrTf} swing ${fmtDisplay(m.level, cfg.priceStep)} (${m.barsAgo} bars ago) + 0.1 ATR · ${srcLabel} · Key 3`
+              : `止损 ${fmtDisplay(structCand.price, cfg.priceStep)}（${sign}${structCand.distPct.toFixed(2)}%）· ${prefs.atrTf} ${side === "SHORT" ? "前高" : "前低"} ${fmtDisplay(m.level, cfg.priceStep)}（${m.barsAgo} 根前）外放 0.1 ATR · ${srcLabel} · 快捷键 3`;
+          } else {
+            structStopBtn.title = en
+              ? "No valid swing beyond entry — try another timeframe"
+              : "当前周期无有效前低/前高，可切换周期";
+          }
+
+          atrBtns.forEach((btn, idx) => {
+            const cand = list.find((c) => c.source === `atr:${idx + 1}`);
+            btn.classList.toggle("pending", !cand);
+            btn.title = cand
+              ? en
+                ? `Stop ${fmtDisplay(cand.price, cfg.priceStep)} (${sign}${cand.distPct.toFixed(2)}%) · ATR(14, ${prefs.atrTf}) = ${atrPct.toFixed(2)}% · ${srcLabel} · Key ${idx + 4}`
+                : `止损 ${fmtDisplay(cand.price, cfg.priceStep)}（${sign}${cand.distPct.toFixed(2)}%）· ATR(14, ${prefs.atrTf}) = ${atrPct.toFixed(2)}% · ${srcLabel} · 快捷键 ${idx + 4}`
+              : en
+              ? "ATR unavailable"
+              : "ATR 暂不可用";
+          });
+
+          const activeChip = chipForSource(state.stopSource);
+          [...slPctBtns, structStopBtn, ...atrBtns].forEach((b) => b.classList.toggle("src-active", b === activeChip));
+
+          // Adaptive slider bounds
+          const [, far] = normalizeSlPctPresets(prefs.slPctPresets);
+          const wants = [8, far * 1.25, atrPct * 2.5, curDist * 1.1];
+          if (structCand) wants.push(structCand.distPct * 1.15);
+          const sMax = Math.min(80, niceCeil(Math.max(...wants)));
+          if (!state.sliderDragging) {
+            if (Number(slSlider.max) !== sMax) slSlider.max = String(sMax);
+            if (Number(slSlider.min) !== SLIDER_MIN) slSlider.min = String(SLIDER_MIN);
+            slMinTxt.textContent = `${SLIDER_MIN}%`;
+            slMaxTxt.textContent = `${sMax}%`;
+            if (curDist > 0) {
+              slSlider.value = String(Math.max(SLIDER_MIN, Math.min(sMax, curDist)));
+            }
+          }
+
+          // Visual ticks + snap targets
+          const rMin = Number(slSlider.min);
+          const rMax = Number(slSlider.max);
+          const span = rMax - rMin;
+          const tol = span * 0.012;
+          state.sliderTicks = list
+            .filter((c) => c.distPct >= rMin && c.distPct <= rMax)
+            .map((c) => ({ ...c, frac: (c.distPct - rMin) / span }));
+          sliderTicksEl.innerHTML = state.sliderTicks
+            .map((c) => {
+              const hit = curDist > 0 && Math.abs(curDist - c.distPct) <= tol;
+              return `<span class="sl-tick ${c.kind === "pct" ? "" : c.kind}${hit ? " hit" : ""}" style="left:${(c.frac * 100).toFixed(2)}%"></span>`;
+            })
+            .join("");
+
+          // Live ATR multiple beside stop distance tag
+          const splitPlan = state.lastSplitPlan;
+          const refEntry =
+            state.mode === "split" && splitPlan && splitPlan.valid ? splitPlan.avgEntryPrice : base;
+          const oldMult = stopPctTag.querySelector(".atr-mult");
+          if (oldMult) oldMult.remove();
+          if (atr > 0 && curDist > 0 && refEntry > 0 && stopPctTag.textContent !== "--") {
+            const multEl = document.createElement("span");
+            multEl.className = "atr-mult";
+            multEl.textContent = ` · ${(Math.abs(refEntry - stop) / atr).toFixed(1)} ATR`;
+            stopPctTag.appendChild(multEl);
+          }
+
+          updateStopHint(refEntry, stop, atr);
+        }
+
+        function updateTpUI(plan) {
+          const hasText = tpInput.value.trim().length > 0;
+          clearTpBtn.classList.toggle("hidden", !hasText);
+          tpBtns.forEach((btn) => {
+            btn.classList.toggle("src-active", hasText && state.tpSource === `r:${btn.dataset.tpr}`);
+          });
+
+          if (!hasText || !plan || !plan.valid || !plan.takeProfit) {
+            tpMetaTag.textContent = "";
+            tpMetaTag.className = "input-unit mono";
+            tpHint.classList.add("hidden");
+            return;
+          }
+
+          const tp = plan.takeProfit;
+          if (!tp.valid) {
+            tpMetaTag.textContent = t("wrongSide");
+            tpMetaTag.className = "input-unit mono tp-bad";
+            tpHint.textContent = `⚠ ${t("wrongSideHint")}`;
+            tpHint.classList.add("danger");
+            tpHint.classList.remove("hidden");
+            return;
+          }
+
+          const sign = plan.side === "LONG" ? "+" : "-";
+          tpMetaTag.textContent = `${sign}${tp.tpDistPct}% · ${tp.netRR}R`;
+          if (tp.netProfitUsdt <= 0) {
+            tpMetaTag.className = "input-unit mono tp-bad";
+            tpHint.textContent = `⚠ ${t("tpNegFeeHint")}`;
+            tpHint.classList.remove("danger");
+            tpHint.classList.remove("hidden");
+          } else {
+            tpMetaTag.className = `input-unit mono ${tp.netRR >= 1.5 ? "tp-good" : "tp-warn"}`;
+            tpHint.classList.add("hidden");
+          }
+        }
+
+        function planReasonText(plan) {
+          if (!plan) return t("enterSlPrompt");
+          switch (plan.code) {
+            case "EQUAL_STOP":
+              return t("equalStop");
+            case "BELOW_MIN_QTY":
+              return t("belowMinQty")(plan.minQty);
+            case "SPLIT_MISSING":
+              return t("splitMissing");
+            case "SPLIT_MIN_LEGS":
+              return t("splitMinLegs");
+            case "SPLIT_EQUAL_STOP":
+              return t("splitEqualStop")(plan.legIdx);
+            case "SPLIT_MIXED_SIDE":
+              return t("splitMixedSide");
+            case "SPLIT_LEG_MIN_QTY":
+              return t("splitLegMinQty")(plan.legIdx, plan.minQty);
+            default:
+              return t("enterSlPrompt");
+          }
+        }
+
+        function applyStaticI18n() {
+          document.documentElement.lang = isEn() ? "en" : "zh-CN";
+          $("brandSub").textContent = t("brandSub");
+          $("repoLink").textContent = t("repoLink");
+          $("badgeMv3").textContent = t("badgeMv3");
+          $("badgeNoKey").textContent = t("badgeNoKey");
+          $("badgeZeroDep").textContent = t("badgeZeroDep");
+          $("topLangBtn").textContent = t("topLangBtn");
+          $("langBtn").textContent = t("langBtn");
+          $("heroTitle").innerHTML = t("heroTitle");
+          $("heroDesc").textContent = t("heroDesc");
+          $("mockTitle").textContent = t("mockTitle");
+          $("tickToggleLabel").textContent = t("tickToggleLabel");
+          $("mockQtyLabel").textContent = t("mockQtyLabel");
+          $("mockEntryLabel").textContent = t("mockEntryLabel");
+          $("mockSlLabel").textContent = t("mockSlLabel");
+          $("mockSlMark").textContent = t("mockSlMark");
+          $("mockTpLabel").textContent = t("mockTpLabel");
+          $("mockRiskLabel").textContent = t("mockRiskLabel");
+          $("mockNetTpLabel").textContent = t("mockNetTpLabel");
+          $("relHeading").textContent = t("relHeading");
+          $("relKbd").textContent = t("relKbd");
+          $("relList").innerHTML = t("relItems")
+            .map((line) => `<li>${line}</li>`)
+            .join("");
+          $("f1Title").textContent = t("f1Title");
+          $("f1Desc").innerHTML = t("f1Desc");
+          $("f2Title").textContent = t("f2Title");
+          $("f2Desc").textContent = t("f2Desc");
+          $("f3Title").textContent = t("f3Title");
+          $("f3Desc").textContent = t("f3Desc");
+          $("installTitle").textContent = t("installTitle");
+          $("installSteps").innerHTML = t("installSteps")
+            .map((line) => `<li>${line}</li>`)
+            .join("");
+          $("footerLeft").textContent = t("footerLeft");
+          $("footerRight").textContent = t("footerRight");
+
+          $("tabSingle").textContent = t("singleTab");
+          $("tabSplit").textContent = t("splitTab");
+          $("otypeLimit").textContent = t("limit");
+          $("otypeMarket").textContent = t("market");
+          $("entryLabel").textContent = t("entryLabel");
+          entryInput.placeholder = t("entryPlaceholder");
+          $("useLiveEntry").textContent = t("liveChip");
+          stopInput.placeholder = t("stopPlaceholder");
+          $("tpLabel").textContent = t("tpLabel");
+          $("tpOptTag").textContent = t("tpOptTag");
+          tpInput.placeholder = t("tpPlaceholder");
+          clearTpBtn.title = t("clearTpTitle");
+          $("feeBufTag").textContent = t("feeBufTag");
+          $("chipLegs2").textContent = t("legs2");
+          $("chipLegs3").textContent = t("legs3");
+          $("chipEven").textContent = t("even");
+          $("chipPyramid").textContent = t("pyramid");
+          $("autoLadderBtn").textContent = t("autoLadder");
+          legFillBtns.forEach((b) => (b.textContent = t("fill")));
+          t("legPh").forEach((ph, i) => (legInputs[i].placeholder = ph));
+          $("r1Label").textContent = t("r1Label");
+          $("r2Label").textContent = t("r2Label");
+          $("r3Label").textContent = t("r3Label");
+          $("ledgerTitle").textContent = t("ledgerTitle");
+          $("manualLogBtn").textContent = t("manualLog");
+          $("clearLedgerBtn").textContent = t("clear");
+          $("scrubberRow").title = t("scrubberTitle");
+          sidePill.title = t("sidePillTitle");
+          splitSidePill.title = t("splitSideTitle");
+
+          if (!state.locked && $("mockSubmitBtn").disabled) {
+            $("mockSubmitBtn").textContent = t("mockSubmitIdle");
+            $("mockStatusHint").innerHTML = t("mockHintIdle");
+            $("mockTpSub").textContent = t("mockTpOpt");
+          }
+          renderSlPctChips();
+          updateConnBadge();
+        }
+
+        function applySymbolDefaultPrices(cfg) {
+          const stopDefault = Engine.roundToStep(state.livePrice * 0.98, cfg.priceStep);
+          stopInput.value = fmt(stopDefault, cfg.priceStep);
+          entryInput.value = fmt(state.livePrice, cfg.priceStep);
+          legInputs[0].value = fmt(Engine.roundToStep(state.livePrice * 0.995, cfg.priceStep), cfg.priceStep);
+          legInputs[1].value = fmt(Engine.roundToStep(state.livePrice * 0.988, cfg.priceStep), cfg.priceStep);
+          legInputs[2].value = fmt(Engine.roundToStep(state.livePrice * 0.984, cfg.priceStep), cfg.priceStep);
         }
 
         function initDefaultsForSymbol(sym) {
-          const cfg = SYMBOLS[sym];
+          const cfg = SYMBOLS[sym] || SYMBOLS.BTCUSDT;
           state.symbol = sym;
+          state.anchorPrice = cfg.price;
           state.livePrice = cfg.price;
           state.locked = false;
-          const stopDefault = RCockpitEngine.roundToStep(cfg.price * 0.98, cfg.priceStep);
-          $("stopInput").value = fmt(stopDefault, cfg.priceStep);
-          $("entryInput").value = state.orderType === "market" ? "" : fmt(cfg.price, cfg.priceStep);
-          $("legPrice0").value = fmt(RCockpitEngine.roundToStep(cfg.price * 0.995, cfg.priceStep), cfg.priceStep);
-          $("legPrice1").value = fmt(RCockpitEngine.roundToStep(cfg.price * 0.988, cfg.priceStep), cfg.priceStep);
-          $("legPrice2").value = fmt(RCockpitEngine.roundToStep(cfg.price * 0.984, cfg.priceStep), cfg.priceStep);
+          state.userTouched = false;
+          state.stopSource = "pct:-2";
+          state.tpSource = null;
+          tpInput.value = "";
+          applySymbolDefaultPrices(cfg);
           $("mockUnit").textContent = cfg.base;
           clearMockTicket();
+          seedFallbackKlines();
           render();
+          loadKlines(false);
         }
 
         function clearMockTicket() {
           $("mockQtyVal").textContent = "--";
           $("mockSlVal").textContent = "--";
+          $("mockTpVal").textContent = "--";
+          $("mockTpSub").textContent = t("mockTpOpt");
           $("mockEntryVal").textContent = "--";
           $("mockRiskVal").textContent = "--";
+          $("mockNetTpVal").textContent = "--";
           $("mockQtyBox").classList.remove("synced");
           $("mockSlBox").classList.remove("synced");
-          $("mockSubmitBtn").disabled = true;
+          $("mockTpBox").classList.remove("synced-tp");
+          const btn = $("mockSubmitBtn");
+          btn.disabled = true;
+          btn.textContent = t("mockSubmitIdle");
         }
 
         function syncMockTicket(plan, labelType) {
           const cfg = SYMBOLS[state.symbol];
+          const validTp = plan.takeProfit && plan.takeProfit.valid ? plan.takeProfit : null;
           $("mockUnit").textContent = cfg.base;
           $("mockQtyVal").textContent = `${plan.qty} ${cfg.base}`;
-          $("mockSlVal").textContent = `${fmt(plan.stopPrice, cfg.priceStep)} USDT`;
+          $("mockSlVal").textContent = `${fmtDisplay(plan.stopPrice, cfg.priceStep)} USDT`;
           $("mockTypeTag").textContent = labelType;
-          $("mockEntryVal").textContent = `${fmt(plan.entryPrice, cfg.priceStep)} USDT`;
-          $("mockRiskVal").textContent = `$${plan.notionalUsdt.toLocaleString()} / -$${plan.actualRiskUsdt}`;
+          $("mockEntryVal").textContent = `${fmtDisplay(plan.entryPrice, cfg.priceStep)} USDT`;
+          $("mockRiskVal").textContent = `$${plan.notionalUsdt.toLocaleString("en-US")} / -$${plan.actualRiskUsdt}`;
           $("mockQtyBox").classList.add("synced");
           $("mockSlBox").classList.add("synced");
+
+          if (validTp) {
+            $("mockTpVal").textContent = `${fmtDisplay(validTp.tpPrice, cfg.priceStep)} USDT`;
+            $("mockTpSub").textContent = `${validTp.netRR}R`;
+            const sign = validTp.netProfitUsdt >= 0 ? "+" : "";
+            $("mockNetTpVal").textContent = `${sign}$${validTp.netProfitUsdt}`;
+            $("mockNetTpVal").style.color = validTp.netProfitUsdt > 0 ? "var(--green)" : "var(--red)";
+            $("mockTpBox").classList.add("synced-tp");
+          } else {
+            $("mockTpVal").textContent = "--";
+            $("mockTpSub").textContent = t("mockTpOpt");
+            $("mockNetTpVal").textContent = "--";
+            $("mockNetTpVal").style.color = "var(--text-muted)";
+            $("mockTpBox").classList.remove("synced-tp");
+          }
+
           const btn = $("mockSubmitBtn");
           btn.disabled = false;
           btn.className = `mock-order-btn ${plan.side === "LONG" ? "long" : "short"}`;
-          btn.textContent = `Simulate ${plan.side} Order (${plan.qty} ${cfg.base}) → Auto-Unlock & Log`;
-        }
-
-        function getSplitWeights() {
-          if (state.splitLegs === 2) {
-            return state.splitWeight === "even" ? [50, 50] : [35, 65];
-          }
-          return state.splitWeight === "even" ? [33, 33, 34] : [20, 30, 50];
+          const sideTxt = plan.side === "LONG" ? t("long") : t("short");
+          btn.textContent = isEn()
+            ? `Simulate ${sideTxt} Order (${plan.qty} ${cfg.base}) → Auto-Unlock & Log`
+            : `模拟${sideTxt}下单（${plan.qty} ${cfg.base}）→ 自动解锁并记账`;
         }
 
         function renderLedger() {
           const list = $("ledgerList");
           const cap = 1000;
-          const totalRisk = state.ledger.reduce((s, x) => s + Number(x.riskUsdt || 0), 0);
-          $("ledgerStat").textContent = `${state.ledger.length} trades · $${totalRisk.toFixed(0)}/$${cap}`;
+          const totalRisk = state.ledger.reduce((s, x) => s + (Number(x.riskUsdt) || 0), 0);
+          $("ledgerStat").textContent = `${state.ledger.length} ${t("tradesUnit")} · ${Math.round(totalRisk)}/${cap} U`;
           const pct = Math.min(100, (totalRisk / cap) * 100);
           const fill = $("budgetFill");
-          fill.style.width = `${pct}%`;
+          fill.style.width = `${pct.toFixed(1)}%`;
           fill.style.background = pct >= 90 ? "var(--red)" : pct >= 60 ? "var(--gold)" : "var(--green)";
+
           if (!state.ledger.length) {
-            list.innerHTML =
-              '<div class="ledger-empty">Orders submitted while locked are logged automatically.<br />Or click "+ Log" to record the active plan.</div>';
+            list.innerHTML = `<div class="ledger-empty">${t("ledgerEmpty")}</div>`;
             return;
           }
+
           list.innerHTML = state.ledger
             .slice()
             .reverse()
-            .map(
-              (item) => `
-              <div class="ledger-item mono">
-                <span><strong style="color:${item.side === "LONG" ? "var(--green)" : "var(--red)"}">${item.side}</strong> ${item.symbol} · ${item.qty} @ ${item.entryPrice}</span>
-                <span style="color:var(--gold)">-$${item.riskUsdt}</span>
-              </div>`
-            )
+            .map((item, revIdx) => {
+              const origIdx = state.ledger.length - 1 - revIdx;
+              const isLong = item.side === "LONG";
+              const sideLabel = isLong ? t("long") : t("short");
+              const tpPart =
+                Number(item.tpPrice) > 0
+                  ? `<span class="lg-tp">TP ${item.tpPrice}${item.netRR !== undefined && item.netRR !== null ? ` (${item.netRR}R)` : ""}</span>`
+                  : "";
+              return `
+                <div class="ledger-item mono">
+                  <div class="lg-top">
+                    <span><strong style="color:${isLong ? "var(--green)" : "var(--red)"}">${sideLabel}</strong> ${item.symbol} · ${item.qty} @ ${item.entryPrice}</span>
+                    <span style="display:inline-flex;align-items:center;gap:4px">
+                      <span style="color:var(--gold)">-${Math.round(item.riskUsdt)} U</span>
+                      <button class="lg-del" type="button" data-del-idx="${origIdx}" aria-label="Delete">×</button>
+                    </span>
+                  </div>
+                  <div class="lg-sub">
+                    <span>SL ${item.stopPrice}</span>
+                    ${tpPart}
+                  </div>
+                </div>`;
+            })
             .join("");
         }
 
-        function addLedgerEntry(symbol, side, qty, entryPrice, stopPrice, riskUsdt) {
-          state.ledger.push({
-            ts: new Date().toLocaleTimeString(),
+        function addLedgerEntry({ symbol, side, qty, entryPrice, stopPrice, riskUsdt, tpPrice, netRR }) {
+          const entry = {
+            ts: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
             symbol,
             side,
             qty,
             entryPrice,
             stopPrice,
             riskUsdt,
-          });
-          localStorage.setItem("rcockpit_demo_ledger", JSON.stringify(state.ledger.slice(-20)));
+          };
+          if (Number(tpPrice) > 0) {
+            entry.tpPrice = tpPrice;
+            entry.netRR = netRR;
+          }
+          state.ledger.push(entry);
+          state.ledger = state.ledger.slice(-25);
+          writeJsonStorage(LEDGER_KEY, state.ledger);
           renderLedger();
         }
 
         function render() {
           const cfg = SYMBOLS[state.symbol];
-          $("livePx").textContent = fmt(state.livePrice, cfg.priceStep);
+          $("livePx").textContent = fmtDisplay(state.livePrice, cfg.priceStep);
 
-          const stopVal = parseFloat($("stopInput").value);
-          const riskVal = parseFloat($("riskInput").value);
+          const isSplit = state.mode === "split";
+          $("singleSection").classList.toggle("hidden", isSplit);
+          $("singleResultWrap").classList.toggle("hidden", isSplit);
+          $("splitSection").classList.toggle("hidden", !isSplit);
+          $("stopLabel").textContent = isSplit ? t("stopSplit") : t("stopSingle");
+          $("riskLabel").textContent = isSplit ? t("riskSplit") : t("riskSingle");
 
-          // Update mode visibility
-          $("singleSection").classList.toggle("hidden", state.mode !== "single");
-          $("singleResultWrap").classList.toggle("hidden", state.mode !== "single");
-          $("splitSection").classList.toggle("hidden", state.mode !== "split");
+          entryWrap.classList.toggle("readonly", state.orderType === "market");
+          entryInput.readOnly = state.orderType === "market";
+          if (state.orderType === "market") {
+            entryInput.value = fmt(state.livePrice, cfg.priceStep);
+          }
 
-          // Update lock CTA visuals
+          document.querySelectorAll(".preset-btn").forEach((btn) => {
+            btn.classList.toggle("active", Number(btn.dataset.risk) === Number(parseCleanNumber(riskInput.value)));
+          });
+
+          const stopVal = parseCleanNumber(stopInput.value);
+          const tpVal = parseCleanNumber(tpInput.value);
+          const riskVal = parseCleanNumber(riskInput.value);
+
           const lockBtn = $("lockBtn");
-          lockBtn.classList.toggle("locked", state.locked);
-          lockBtn.textContent = state.locked ? "🔒 Locked · Live Syncing (Click to Unlock)" : "⚡ Lock & Live Sync";
-          $("lockSub").classList.toggle("hidden", !state.locked);
+          const lockSubRow = $("lockSubRow");
+          const geoWrap = $("geoWrap");
+          const geoR3Txt = $("geoR3Txt");
 
-          if (state.mode === "single") {
-            const entryPrice =
-              state.orderType === "market" ? state.livePrice : parseFloat($("entryInput").value) || state.livePrice;
-
-            const plan = RCockpitEngine.calculatePlan({
+          if (!isSplit) {
+            const entryPrice = state.orderType === "market" ? state.livePrice : parseCleanNumber(entryInput.value);
+            const plan = Engine.calculatePlan({
               entryPrice,
               stopPrice: stopVal,
+              takeProfitPrice: tpVal > 0 ? tpVal : undefined,
               maxLossUsdt: riskVal,
+              feeBufferRate: FEE_RATE,
               priceStep: cfg.priceStep,
               qtyStep: cfg.qtyStep,
             });
             state.lastSinglePlan = plan;
 
-            const sidePill = $("sidePill");
             if (plan.valid) {
-              sidePill.textContent = plan.side;
+              const validTp = plan.takeProfit && plan.takeProfit.valid ? plan.takeProfit : null;
+              state.lastSideBias = plan.side;
               sidePill.className = `side-pill ${plan.side.toLowerCase()}`;
-              $("stopPctTag").textContent = `${plan.side === "LONG" ? "-" : "+"}${plan.stopDistPct}%`;
-              $("sumLeft").textContent = `Notional $${plan.notionalUsdt.toLocaleString()} · Risk $${plan.actualRiskUsdt}`;
-              $("outQty").textContent = `${plan.qty} ${cfg.base}`;
-              $("r1Val").textContent = fmt(plan.r1Price, cfg.priceStep);
-              $("r2Val").textContent = fmt(plan.r2Price, cfg.priceStep);
-              $("r3Val").textContent = fmt(plan.r3Price, cfg.priceStep);
-              $("slSlider").value = Math.min(8, Math.max(0.5, plan.stopDistPct)).toFixed(1);
-              $("geoWrap").classList.remove("inactive");
-              $("geoSlTxt").textContent = `SL ${fmt(plan.stopPrice, cfg.priceStep)}`;
-              $("geoEnTxt").textContent = `${plan.side} ${fmt(plan.entryPrice, cfg.priceStep)}`;
-              $("geoR3Txt").textContent = `3R ${fmt(plan.r3Price, cfg.priceStep)}`;
-              lockBtn.disabled = false;
+              sidePill.innerHTML = `<span>${plan.side === "LONG" ? t("long") : t("short")}</span><span class="side-flip">⇄</span>`;
+              stopPctTag.className = `input-unit mono ${plan.side === "LONG" ? "long-dist" : "short-dist"}`;
+              stopPctTag.textContent = `${plan.side === "LONG" ? "-" : "+"}${plan.stopDistPct}%`;
 
+              $("sumLeft").textContent = `${t("notionalPrefix")} ${plan.notionalUsdt.toLocaleString("en-US")} U`;
+              const tpSub = validTp
+                ? ` · ${t("netProfitPrefix")} ${validTp.netProfitUsdt >= 0 ? "+" : ""}${validTp.netProfitUsdt} U`
+                : "";
+              $("sumSub").textContent = `${t("realLossPrefix")} -${plan.actualRiskUsdt} U${tpSub}`;
+              $("outQty").textContent = `${plan.qty} ${cfg.base}`;
+              $("r1Val").textContent = fmtDisplay(plan.r1Price, cfg.priceStep);
+              $("r2Val").textContent = fmtDisplay(plan.r2Price, cfg.priceStep);
+              $("r3Val").textContent = fmtDisplay(plan.r3Price, cfg.priceStep);
+
+              geoWrap.classList.remove("inactive");
+              geoWrap.classList.toggle("short", plan.side === "SHORT");
+              $("geoSlTxt").textContent = `SL ${fmtDisplay(plan.stopPrice, cfg.priceStep)}`;
+              $("geoEnTxt").textContent = fmtDisplay(plan.entryPrice, cfg.priceStep);
+              if (validTp) {
+                geoR3Txt.textContent = `TP ${validTp.netRR}R ${fmtDisplay(validTp.tpPrice, cfg.priceStep)}`;
+                geoR3Txt.classList.toggle("tp-set", validTp.netProfitUsdt > 0);
+              } else {
+                geoR3Txt.textContent = `3R ${fmtDisplay(plan.r3Price, cfg.priceStep)}`;
+                geoR3Txt.classList.remove("tp-set");
+              }
+
+              lockBtn.disabled = false;
+              lockBtn.classList.toggle("locked", state.locked);
+              lockSubRow.classList.toggle("active", state.locked);
               if (state.locked) {
+                lockBtn.textContent = t("lockActive");
+                $("lockSub").textContent = t("hintActive");
+                $("lastSyncQtyTxt").textContent = validTp
+                  ? `✓ ${plan.qty} ${cfg.base} · TP/SL`
+                  : `✓ ${plan.qty} ${cfg.base}`;
                 syncMockTicket(plan, state.orderType.toUpperCase());
-                $("mockStatusHint").innerHTML =
-                  '<span style="color:var(--green)">● Focus-safe live sync active.</span> Watch Order Qty recalculate automatically on every price tick.';
+                $("mockStatusHint").innerHTML = t("mockHintActive");
+              } else {
+                lockBtn.textContent = isEn()
+                  ? `⚡ Lock & Live Sync · ${plan.qty} ${cfg.base} + ${validTp ? "TP/SL" : "SL"}`
+                  : `⚡ 锁定联动 · ${plan.qty} ${cfg.base} + ${validTp ? "止盈/止损" : "止损"}`;
+                $("lockSub").textContent = t("hintIdle");
+                $("lastSyncQtyTxt").textContent = "";
               }
             } else {
-              sidePill.textContent = "--";
-              sidePill.className = "side-pill";
-              $("stopPctTag").textContent = "--";
-              $("sumLeft").textContent = plan.reason;
+              sidePill.className = "side-pill bias-hint";
+              sidePill.innerHTML = `<span>${state.lastSideBias === "SHORT" ? t("short") : t("long")}</span><span class="side-flip">⇄</span>`;
+              stopPctTag.className = "input-unit mono";
+              stopPctTag.textContent = "--";
+              $("sumLeft").textContent = planReasonText(plan);
+              $("sumSub").textContent = t("feeSubDefault");
               $("outQty").textContent = "--";
               $("r1Val").textContent = "--";
               $("r2Val").textContent = "--";
               $("r3Val").textContent = "--";
-              $("geoWrap").classList.add("inactive");
+              geoWrap.classList.add("inactive");
+              geoWrap.classList.remove("short");
               $("geoSlTxt").textContent = "SL";
               $("geoEnTxt").textContent = "ENTRY";
-              $("geoR3Txt").textContent = "3R";
+              geoR3Txt.textContent = "3R";
+              geoR3Txt.classList.remove("tp-set");
+              state.locked = false;
               lockBtn.disabled = true;
-              if (state.locked) {
-                state.locked = false;
-              }
+              lockBtn.classList.remove("locked");
+              lockBtn.textContent = t("lockIdle");
+              lockSubRow.classList.remove("active");
+              $("lockSub").textContent = t("hintIdle");
+              $("lastSyncQtyTxt").textContent = "";
             }
+            updateTpUI(plan);
           } else {
-            const weights = getSplitWeights();
+            const weights = WEIGHT_PRESETS[state.splitLegs][state.splitWeight];
             $("legRow2").classList.toggle("hidden", state.splitLegs < 3);
-            weights.forEach((w, i) => ($("legWeight" + i).textContent = `${w}%`));
+            weights.forEach((w, i) => (legWeights[i].textContent = `${w}%`));
 
             const legs = weights.map((w, i) => ({
-              price: parseFloat($("legPrice" + i).value),
+              price: parseCleanNumber(legInputs[i].value),
               weight: w,
             }));
 
-            const plan = RCockpitEngine.calculateSplitPlan({
+            const plan = Engine.calculateSplitPlan({
               legs,
               stopPrice: stopVal,
+              takeProfitPrice: tpVal > 0 ? tpVal : undefined,
               maxLossUsdt: riskVal,
+              feeBufferRate: FEE_RATE,
               priceStep: cfg.priceStep,
               qtyStep: cfg.qtyStep,
             });
             state.lastSplitPlan = plan;
 
-            const pill = $("splitSidePill");
             if (plan.valid) {
-              pill.textContent = plan.side;
-              pill.className = `side-pill ${plan.side.toLowerCase()}`;
-              $("stopPctTag").textContent = `Avg ${plan.avgStopDistPct}%`;
-              plan.legs.forEach((l) => {
-                $("legQty" + l.index).textContent = `${l.qty}`;
-                $("legFill" + l.index).disabled = false;
-              });
-              $("splitSummary").innerHTML = `<span>Avg ${fmt(plan.avgEntryPrice, cfg.priceStep)} · Risk $${plan.totalActualRiskUsdt}</span><strong class="mono">${plan.totalQty} ${cfg.base}</strong>`;
-              $("r1Val").textContent = fmt(plan.r1Price, cfg.priceStep);
-              $("r2Val").textContent = fmt(plan.r2Price, cfg.priceStep);
-              $("r3Val").textContent = fmt(plan.r3Price, cfg.priceStep);
-            } else {
-              pill.textContent = "--";
-              pill.className = "side-pill";
-              $("stopPctTag").textContent = "--";
+              const validTp = plan.takeProfit && plan.takeProfit.valid ? plan.takeProfit : null;
+              state.lastSideBias = plan.side;
+              splitSidePill.className = `side-pill ${plan.side.toLowerCase()}`;
+              splitSidePill.innerHTML = `<span>${plan.side === "LONG" ? t("long") : t("short")}</span><span class="side-flip">⇄</span>`;
+              stopPctTag.className = `input-unit mono ${plan.side === "LONG" ? "long-dist" : "short-dist"}`;
+              stopPctTag.textContent = `${t("avgWord")} ${plan.side === "LONG" ? "-" : "+"}${plan.avgStopDistPct}%`;
               for (let i = 0; i < 3; i++) {
-                $("legQty" + i).textContent = "--";
-                $("legFill" + i).disabled = true;
+                const leg = plan.legs.find((l) => l.index === i);
+                if (leg) {
+                  legQtys[i].textContent = `${leg.qty} ${cfg.base}`;
+                  legFillBtns[i].disabled = false;
+                } else {
+                  legQtys[i].textContent = "--";
+                  legFillBtns[i].disabled = true;
+                }
               }
-              $("splitSummary").innerHTML = `<span>${plan.reason}</span><strong class="mono">--</strong>`;
+              const tpTag = validTp ? ` · ${validTp.netRR}R` : "";
+              $("splitSummary").innerHTML = `<span>${t("avgWord")} ${fmtDisplay(plan.avgEntryPrice, cfg.priceStep)} · ${t("totalLossWord")} ${plan.totalActualRiskUsdt} U${tpTag}</span><strong class="mono">${plan.totalQty} ${cfg.base}</strong>`;
+              $("r1Val").textContent = fmtDisplay(plan.r1Price, cfg.priceStep);
+              $("r2Val").textContent = fmtDisplay(plan.r2Price, cfg.priceStep);
+              $("r3Val").textContent = fmtDisplay(plan.r3Price, cfg.priceStep);
+            } else {
+              splitSidePill.className = "side-pill bias-hint";
+              splitSidePill.innerHTML = `<span>${state.lastSideBias === "SHORT" ? t("short") : t("long")}</span><span class="side-flip">⇄</span>`;
+              stopPctTag.className = "input-unit mono";
+              stopPctTag.textContent = "--";
+              for (let i = 0; i < 3; i++) {
+                legQtys[i].textContent = "--";
+                legFillBtns[i].disabled = true;
+              }
+              $("splitSummary").innerHTML = `<span>${planReasonText(plan)}</span><strong class="mono">--</strong>`;
               $("r1Val").textContent = "--";
               $("r2Val").textContent = "--";
               $("r3Val").textContent = "--";
             }
+            updateTpUI(plan);
           }
+
+          refreshStopAids();
         }
 
-        // Event bindings
+        // --- Wheel & Arrow-Key Precision Nudge ---
+        function attachNudge(inputEl, getStepFn, onAfter) {
+          const nudge = (dir, e) => {
+            const cfg = SYMBOLS[state.symbol];
+            const cur = parseCleanNumber(inputEl.value) || state.livePrice;
+            if (!(cur > 0)) return;
+            let step = getStepFn(cur, cfg);
+            if (e.shiftKey) step *= 10;
+            else if (e.altKey) step = Math.max(step / 10, cfg.priceStep);
+            const next = Math.max(step, Engine.roundToStep(cur + dir * step, cfg.priceStep));
+            inputEl.value = inputEl === riskInput ? String(Math.round(next)) : fmt(next, cfg.priceStep);
+            onAfter();
+          };
+          inputEl.addEventListener("keydown", (e) => {
+            if (inputEl.readOnly) return;
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              nudge(1, e);
+            } else if (e.key === "ArrowDown") {
+              e.preventDefault();
+              nudge(-1, e);
+            }
+          });
+          inputEl.addEventListener(
+            "wheel",
+            (e) => {
+              if (inputEl.readOnly || document.activeElement !== inputEl) return;
+              e.preventDefault();
+              nudge(e.deltaY < 0 ? 1 : -1, e);
+            },
+            { passive: false }
+          );
+        }
+
+        const priceNudgeStep = (cur, cfg) => Math.max(cfg.priceStep, Engine.roundToStep(cur * 0.0005, cfg.priceStep));
+        attachNudge(entryInput, priceNudgeStep, () => {
+          state.userTouched = true;
+          render();
+        });
+        attachNudge(stopInput, priceNudgeStep, () => {
+          state.userTouched = true;
+          state.stopSource = null;
+          render();
+        });
+        attachNudge(tpInput, priceNudgeStep, () => {
+          state.userTouched = true;
+          state.tpSource = null;
+          render();
+        });
+        attachNudge(riskInput, () => 50, () => {
+          const v = parseCleanNumber(riskInput.value);
+          if (v > 0) {
+            prefs.maxLossUsdt = v;
+            persistPrefs();
+          }
+          render();
+        });
+        legInputs.forEach((inp) =>
+          attachNudge(inp, priceNudgeStep, () => {
+            state.userTouched = true;
+            render();
+          })
+        );
+
+        function toggleLanguage() {
+          prefs.lang = isEn() ? "zh" : "en";
+          persistPrefs();
+          applyStaticI18n();
+          render();
+          renderLedger();
+        }
+
+        function toggleLock() {
+          const plan = state.lastSinglePlan;
+          if (!plan || !plan.valid) return;
+          const cfg = SYMBOLS[state.symbol];
+          state.locked = !state.locked;
+          if (state.locked) {
+            const validTp = plan.takeProfit && plan.takeProfit.valid ? plan.takeProfit : null;
+            const tpPart = validTp ? ` · TP ${fmtDisplay(validTp.tpPrice, cfg.priceStep)} (${validTp.netRR}R)` : "";
+            showToast(
+              isEn()
+                ? `🔒 Locked & synced: ${plan.qty} ${cfg.base} · SL ${fmtDisplay(plan.stopPrice, cfg.priceStep)}${tpPart}`
+                : `🔒 已锁定联动：${plan.qty} ${cfg.base} · SL ${fmtDisplay(plan.stopPrice, cfg.priceStep)}${tpPart}`
+            );
+          } else {
+            $("mockStatusHint").textContent = t("mockHintUnlocked");
+            showToast(isEn() ? "Sync unlocked" : "已解除联动锁定", true);
+          }
+          render();
+        }
+
+        // --- Event Bindings ---
+        $("langBtn").addEventListener("click", toggleLanguage);
+        $("topLangBtn").addEventListener("click", toggleLanguage);
         $("symSelect").addEventListener("change", (e) => initDefaultsForSymbol(e.target.value));
 
         document.querySelectorAll(".mode-tab").forEach((btn) =>
@@ -1841,36 +4102,238 @@
             btn.classList.add("active");
             state.orderType = btn.dataset.otype;
             const cfg = SYMBOLS[state.symbol];
-            $("entryInput").value = state.orderType === "market" ? "" : fmt(state.livePrice, cfg.priceStep);
+            entryInput.value = fmt(state.livePrice, cfg.priceStep);
             render();
           })
         );
 
         $("useLiveEntry").addEventListener("click", () => {
           const cfg = SYMBOLS[state.symbol];
-          $("entryInput").value = fmt(state.livePrice, cfg.priceStep);
+          state.orderType = "limit";
+          document.querySelectorAll(".seg-tab").forEach((b) => b.classList.toggle("active", b.dataset.otype === "limit"));
+          entryInput.value = fmt(state.livePrice, cfg.priceStep);
+          state.userTouched = true;
           render();
         });
 
-        document.querySelectorAll("[data-slpct]").forEach((btn) =>
+        slPctBtns.forEach((btn) => {
           btn.addEventListener("click", () => {
+            const base = currentBase();
+            if (!(base > 0)) return;
+            const step = SYMBOLS[state.symbol].priceStep;
             const pct = Number(btn.dataset.slpct) / 100;
+            const target = Math.max(step, Engine.roundToStep(base * (1 + pct), step));
+            applyStopPrice(target, `pct:${btn.dataset.slpct}`);
+          });
+          btn.addEventListener("dblclick", (e) => {
+            e.preventDefault();
+            openSlPctEditor(Number(btn.dataset.slslot));
+          });
+        });
+
+        editSlPctBtn.addEventListener("click", () => openSlPctEditor(0));
+        saveSlPctBtn.addEventListener("mousedown", (e) => e.preventDefault());
+        saveSlPctBtn.addEventListener("click", () => closeSlPctEditor(true, false));
+
+        slPctInputs.forEach((inp) => {
+          inp.addEventListener("keydown", (e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              e.stopPropagation();
+              closeSlPctEditor(true, false);
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              closeSlPctEditor(false);
+            }
+          });
+        });
+
+        slPctEditor.addEventListener("focusout", () => {
+          setTimeout(() => {
+            if (!slPctEditor.classList.contains("hidden") && !slPctEditor.contains(document.activeElement)) {
+              closeSlPctEditor(true, true);
+            }
+          }, 0);
+        });
+
+        structStopBtn.addEventListener("click", (e) => applyStopKey(3, e.shiftKey));
+        atrBtns.forEach((btn, idx) => btn.addEventListener("click", (e) => applyStopKey(idx + 4, e.shiftKey)));
+
+        tfBtns.forEach((btn) =>
+          btn.addEventListener("click", () => {
+            if (prefs.atrTf === btn.dataset.tf) return;
+            prefs.atrTf = btn.dataset.tf;
+            persistPrefs();
+            seedFallbackKlines();
+            refreshStopAids();
+            loadKlines(false);
+          })
+        );
+
+        // Optional Take-Profit quick R chips & clear
+        tpBtns.forEach((btn) =>
+          btn.addEventListener("click", () => {
+            const plan = state.mode === "split" ? state.lastSplitPlan : state.lastSinglePlan;
+            if (!plan || !plan.valid) {
+              showToast(isEn() ? "Set a valid stop-loss first" : "请先设置有效止损价", true);
+              return;
+            }
+            const mult = Number(btn.dataset.tpr);
+            const src = `r:${btn.dataset.tpr}`;
+            state.userTouched = true;
+            if (state.tpSource === src && tpInput.value.trim() !== "") {
+              tpInput.value = "";
+              state.tpSource = null;
+              render();
+              return;
+            }
             const cfg = SYMBOLS[state.symbol];
-            const base =
-              state.mode === "single" && state.orderType === "limit"
-                ? parseFloat($("entryInput").value) || state.livePrice
-                : state.livePrice;
-            const target = RCockpitEngine.roundToStep(base * (1 + pct), cfg.priceStep);
-            $("stopInput").value = fmt(target, cfg.priceStep);
+            const baseEntry = state.mode === "split" ? plan.avgEntryPrice : plan.entryPrice;
+            const tpPrice = Engine.computeRPrice(baseEntry, plan.stopPrice, plan.side, mult, FEE_RATE, cfg.priceStep);
+            tpInput.value = fmt(tpPrice, cfg.priceStep);
+            state.tpSource = src;
+            flashChip(btn);
             render();
           })
         );
 
+        clearTpBtn.addEventListener("click", () => {
+          tpInput.value = "";
+          state.tpSource = null;
+          render();
+        });
+
+        tpInput.addEventListener("input", () => {
+          state.userTouched = true;
+          state.tpSource = null;
+          render();
+        });
+
+        // Adaptive magnetic-snap slider
+        slSlider.addEventListener("pointerdown", () => {
+          state.sliderDragging = true;
+        });
+        const endSliderDrag = () => {
+          if (!state.sliderDragging) return;
+          state.sliderDragging = false;
+          refreshStopAids();
+        };
+        slSlider.addEventListener("change", endSliderDrag);
+        window.addEventListener("pointerup", endSliderDrag);
+        window.addEventListener("pointercancel", endSliderDrag);
+
+        slSlider.addEventListener("input", () => {
+          const base = currentBase();
+          if (!(base > 0)) return;
+          const v = Number(slSlider.value);
+          const span = Number(slSlider.max) - Number(slSlider.min);
+          let snap = null;
+          for (const tk of state.sliderTicks) {
+            const d = Math.abs(tk.distPct - v);
+            if (d <= span * 0.012 && (!snap || d < Math.abs(snap.distPct - v))) snap = tk;
+          }
+          if (snap) {
+            applyStopPrice(snap.price, snap.source);
+            return;
+          }
+          const step = SYMBOLS[state.symbol].priceStep;
+          applyStopPrice(priceAtDist(base, base * (v / 100), state.lastSideBias, step), null);
+        });
+
+        // Mirror-flip LONG <-> SHORT (or toggle bias when stop isn't set)
+        sidePill.addEventListener("click", () => {
+          const cfg = SYMBOLS[state.symbol];
+          const entry = state.orderType === "market" ? state.livePrice : parseCleanNumber(entryInput.value) || state.livePrice;
+          const stop = parseCleanNumber(stopInput.value);
+          if (!(entry > 0) || !(stop > 0) || entry === stop) {
+            state.lastSideBias = state.lastSideBias === "SHORT" ? "LONG" : "SHORT";
+            render();
+            return;
+          }
+          state.userTouched = true;
+          const mirroredSl = Math.max(cfg.priceStep, Engine.roundToStep(entry + (entry - stop), cfg.priceStep));
+          stopInput.value = fmt(mirroredSl, cfg.priceStep);
+          if (state.stopSource && state.stopSource.startsWith("pct:")) {
+            state.stopSource = `pct:${-Number(state.stopSource.slice(4))}`;
+          } else {
+            state.stopSource = null;
+          }
+          const tp = parseCleanNumber(tpInput.value);
+          let tpNote = "";
+          if (tp > 0) {
+            const mirroredTp = Math.max(cfg.priceStep, Engine.roundToStep(entry + (entry - tp), cfg.priceStep));
+            tpInput.value = fmt(mirroredTp, cfg.priceStep);
+            if (!state.tpSource || !state.tpSource.startsWith("r:")) state.tpSource = null;
+            tpNote = ` · TP ${fmtDisplay(mirroredTp, cfg.priceStep)}`;
+          }
+          render();
+          const newSide = mirroredSl < entry ? t("long") : t("short");
+          showToast(
+            isEn()
+              ? `Flipped to ${newSide} · SL ${fmtDisplay(mirroredSl, cfg.priceStep)}${tpNote}`
+              : `已镜像翻转：${newSide} · SL ${fmtDisplay(mirroredSl, cfg.priceStep)}${tpNote}`
+          );
+        });
+
+        splitSidePill.addEventListener("click", () => {
+          const cfg = SYMBOLS[state.symbol];
+          const base = parseCleanNumber(legInputs[0].value) || state.livePrice;
+          const stop = parseCleanNumber(stopInput.value);
+          if (!state.lastSplitPlan?.valid || !(base > 0) || !(stop > 0) || base === stop) {
+            state.lastSideBias = state.lastSideBias === "SHORT" ? "LONG" : "SHORT";
+            render();
+            return;
+          }
+          state.userTouched = true;
+          for (let i = 0; i < state.splitLegs; i++) {
+            const p = parseCleanNumber(legInputs[i].value);
+            if (p > 0) {
+              legInputs[i].value = fmt(Math.max(cfg.priceStep, Engine.roundToStep(base + (base - p), cfg.priceStep)), cfg.priceStep);
+            }
+          }
+          stopInput.value = fmt(Math.max(cfg.priceStep, Engine.roundToStep(base + (base - stop), cfg.priceStep)), cfg.priceStep);
+          const tp = parseCleanNumber(tpInput.value);
+          if (tp > 0) {
+            tpInput.value = fmt(Math.max(cfg.priceStep, Engine.roundToStep(base + (base - tp), cfg.priceStep)), cfg.priceStep);
+            if (!state.tpSource || !state.tpSource.startsWith("r:")) state.tpSource = null;
+          }
+          state.stopSource = null;
+          render();
+        });
+
         document.querySelectorAll("[data-risk]").forEach((btn) =>
           btn.addEventListener("click", () => {
-            document.querySelectorAll("[data-risk]").forEach((b) => b.classList.remove("active"));
-            btn.classList.add("active");
-            $("riskInput").value = btn.dataset.risk;
+            prefs.maxLossUsdt = Number(btn.dataset.risk);
+            riskInput.value = String(prefs.maxLossUsdt);
+            persistPrefs();
+            render();
+          })
+        );
+
+        riskInput.addEventListener("input", () => {
+          const v = parseCleanNumber(riskInput.value);
+          if (v > 0) {
+            prefs.maxLossUsdt = v;
+            persistPrefs();
+          }
+          render();
+        });
+
+        entryInput.addEventListener("input", () => {
+          state.userTouched = true;
+          render();
+        });
+
+        stopInput.addEventListener("input", () => {
+          state.userTouched = true;
+          state.stopSource = null;
+          render();
+        });
+
+        legInputs.forEach((inp) =>
+          inp.addEventListener("input", () => {
+            state.userTouched = true;
             render();
           })
         );
@@ -1893,25 +4356,51 @@
           })
         );
 
-        ["entryInput", "stopInput", "riskInput", "legPrice0", "legPrice1", "legPrice2"].forEach((id) =>
-          $(id).addEventListener("input", render)
-        );
-
-        $("lockBtn").addEventListener("click", () => {
-          if (!state.lastSinglePlan || !state.lastSinglePlan.valid) return;
-          state.locked = !state.locked;
-          if (!state.locked) {
-            $("mockStatusHint").textContent = "Unlocked. Edit fields freely or lock again to resume live sync.";
+        $("autoLadderBtn").addEventListener("click", () => {
+          const cfg = SYMBOLS[state.symbol];
+          const base = parseCleanNumber(legInputs[0].value) || state.livePrice;
+          let stop = parseCleanNumber(stopInput.value);
+          if (!(stop > 0) || stop === base) {
+            stop = Engine.roundToStep(base * (state.lastSideBias === "SHORT" ? 1.03 : 0.97), cfg.priceStep);
+            stopInput.value = fmt(stop, cfg.priceStep);
           }
+          const span = base - stop;
+          const ratios = state.splitLegs === 3 ? [1.0, 0.62, 0.28] : [1.0, 0.45];
+          ratios.forEach((r, i) => {
+            const px = Math.max(cfg.priceStep, Engine.roundToStep(stop + span * r, cfg.priceStep));
+            legInputs[i].value = fmt(px, cfg.priceStep);
+          });
+          state.userTouched = true;
+          showToast(isEn() ? `Generated ${state.splitLegs}-leg ladder` : `已生成 ${state.splitLegs} 档阶梯挂单`);
           render();
         });
 
-        [0, 1, 2].forEach((idx) =>
-          $("legFill" + idx).addEventListener("click", () => {
+        $("lockBtn").addEventListener("click", toggleLock);
+
+        [0, 1, 2].forEach((idx) => {
+          legQtys[idx].addEventListener("click", () => {
+            const leg = state.lastSplitPlan?.legs?.find((l) => l.index === idx);
+            if (leg) copyText(leg.qty, isEn() ? `Leg ${idx + 1}` : `第 ${idx + 1} 档`);
+          });
+          legFillBtns[idx].addEventListener("click", () => {
             const plan = state.lastSplitPlan;
             if (!plan || !plan.valid) return;
             const leg = plan.legs.find((l) => l.index === idx);
             if (!leg) return;
+            const cfg = SYMBOLS[state.symbol];
+            const validTp = plan.takeProfit && plan.takeProfit.valid ? plan.takeProfit : null;
+            const legTp = validTp
+              ? Engine.evaluateTakeProfit({
+                  entry: leg.entryPrice,
+                  stop: plan.stopPrice,
+                  takeProfit: validTp.tpPrice,
+                  side: plan.side,
+                  qty: leg.qty,
+                  feeRate: FEE_RATE,
+                  priceStep: cfg.priceStep,
+                  actualRiskUsdt: leg.riskUsdt,
+                })
+              : null;
             syncMockTicket(
               {
                 side: plan.side,
@@ -1920,149 +4409,170 @@
                 stopPrice: plan.stopPrice,
                 notionalUsdt: leg.notionalUsdt,
                 actualRiskUsdt: leg.riskUsdt,
+                takeProfit: legTp,
               },
               `LIMIT LEG ${idx + 1}`
             );
-            showToast(`Filled Leg ${idx + 1} (${leg.qty}) into mock ticket`);
-          })
-        );
+            const tpNote = validTp ? ` · TP ${fmtDisplay(validTp.tpPrice, cfg.priceStep)}` : "";
+            showToast(
+              isEn()
+                ? `Filled Leg ${idx + 1}: ${leg.qty} ${cfg.base} · SL ${fmtDisplay(plan.stopPrice, cfg.priceStep)}${tpNote}`
+                : `已填入第 ${idx + 1} 档：${leg.qty} ${cfg.base} · SL ${fmtDisplay(plan.stopPrice, cfg.priceStep)}${tpNote}`
+            );
+          });
+        });
+
+        function buildLedgerPayloadFromPlan(plan, isSplit) {
+          const cfg = SYMBOLS[state.symbol];
+          const validTp = plan.takeProfit && plan.takeProfit.valid ? plan.takeProfit : null;
+          return {
+            symbol: state.symbol,
+            side: plan.side,
+            qty: isSplit ? plan.totalQty : plan.qty,
+            entryPrice: fmt(isSplit ? plan.avgEntryPrice : plan.entryPrice, cfg.priceStep),
+            stopPrice: fmt(plan.stopPrice, cfg.priceStep),
+            riskUsdt: isSplit ? plan.totalActualRiskUsdt : plan.actualRiskUsdt,
+            tpPrice: validTp ? fmt(validTp.tpPrice, cfg.priceStep) : undefined,
+            netRR: validTp ? validTp.netRR : undefined,
+          };
+        }
 
         $("mockSubmitBtn").addEventListener("click", () => {
-          const cfg = SYMBOLS[state.symbol];
-          if (state.mode === "single" && state.lastSinglePlan && state.lastSinglePlan.valid) {
-            const p = state.lastSinglePlan;
-            addLedgerEntry(state.symbol, p.side, p.qty, fmt(p.entryPrice, cfg.priceStep), fmt(p.stopPrice, cfg.priceStep), p.actualRiskUsdt);
+          if (state.mode === "single" && state.lastSinglePlan?.valid) {
+            addLedgerEntry(buildLedgerPayloadFromPlan(state.lastSinglePlan, false));
             state.locked = false;
             clearMockTicket();
-            $("mockStatusHint").innerHTML =
-              '<span style="color:var(--gold)">✓ Order submitted!</span> Side panel automatically unlocked and recorded risk to ledger.';
-            showToast("Order detected → auto-unlocked & logged");
+            $("mockStatusHint").innerHTML = t("mockHintSubmitted");
+            showToast(isEn() ? "Order detected → auto-unlocked & logged" : "检测到下单 → 自动解锁并记账");
             render();
-          } else if (state.mode === "split" && state.lastSplitPlan && state.lastSplitPlan.valid) {
-            const p = state.lastSplitPlan;
-            addLedgerEntry(state.symbol, p.side, p.totalQty, fmt(p.avgEntryPrice, cfg.priceStep), fmt(p.stopPrice, cfg.priceStep), p.totalActualRiskUsdt);
+          } else if (state.mode === "split" && state.lastSplitPlan?.valid) {
+            addLedgerEntry(buildLedgerPayloadFromPlan(state.lastSplitPlan, true));
             clearMockTicket();
-            showToast("Split leg logged to Daily Risk Ledger");
+            showToast(isEn() ? "Split plan logged to Risk Ledger" : "分批计划已记入风控账本");
           }
         });
 
         $("manualLogBtn").addEventListener("click", () => {
-          const cfg = SYMBOLS[state.symbol];
-          if (state.mode === "single" && state.lastSinglePlan && state.lastSinglePlan.valid) {
-            const p = state.lastSinglePlan;
-            addLedgerEntry(state.symbol, p.side, p.qty, fmt(p.entryPrice, cfg.priceStep), fmt(p.stopPrice, cfg.priceStep), p.actualRiskUsdt);
-            showToast("Logged single-entry plan");
-          } else if (state.mode === "split" && state.lastSplitPlan && state.lastSplitPlan.valid) {
-            const p = state.lastSplitPlan;
-            addLedgerEntry(state.symbol, p.side, p.totalQty, fmt(p.avgEntryPrice, cfg.priceStep), fmt(p.stopPrice, cfg.priceStep), p.totalActualRiskUsdt);
-            showToast("Logged split-entry plan");
+          if (state.mode === "single" && state.lastSinglePlan?.valid) {
+            addLedgerEntry(buildLedgerPayloadFromPlan(state.lastSinglePlan, false));
+            showToast(isEn() ? "Logged single-entry plan" : "已记入单笔计划");
+          } else if (state.mode === "split" && state.lastSplitPlan?.valid) {
+            addLedgerEntry(buildLedgerPayloadFromPlan(state.lastSplitPlan, true));
+            showToast(isEn() ? "Logged split-entry plan" : "已记入分批计划");
+          }
+        });
+
+        $("ledgerList").addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-del-idx]");
+          if (!btn) return;
+          const idx = Number(btn.dataset.delIdx);
+          if (Number.isInteger(idx) && idx >= 0 && idx < state.ledger.length) {
+            state.ledger.splice(idx, 1);
+            writeJsonStorage(LEDGER_KEY, state.ledger);
+            renderLedger();
           }
         });
 
         $("clearLedgerBtn").addEventListener("click", () => {
           state.ledger = [];
-          localStorage.removeItem("rcockpit_demo_ledger");
+          try {
+            localStorage.removeItem(LEDGER_KEY);
+          } catch (_) {}
           renderLedger();
-          showToast("Ledger cleared");
+          showToast(isEn() ? "Ledger cleared" : "今日账本已清空", true);
         });
 
         $("copyLedgerBtn").addEventListener("click", () => {
           if (!state.ledger.length) {
-            showToast("No trades to export yet");
+            showToast(isEn() ? "No trades to export yet" : "暂无记录可导出", true);
             return;
           }
-          const lines = state.ledger.map(
-            (r) => `- ${r.ts} | ${r.symbol} ${r.side} | ${r.qty} @ ${r.entryPrice} | SL ${r.stopPrice} | -$${r.riskUsdt}`
-          );
-          navigator.clipboard?.writeText(lines.join("\n"));
-          showToast(`Copied ${lines.length} trade(s) as Markdown`);
-        });
-
-        $("slSlider").addEventListener("input", (e) => {
-          const pct = Number(e.target.value) / 100;
-          const cfg = SYMBOLS[state.symbol];
-          const base =
-            state.mode === "single" && state.orderType === "limit"
-              ? parseFloat($("entryInput").value) || state.livePrice
-              : state.livePrice;
-          const curStop = parseFloat($("stopInput").value);
-          const isShort = curStop > base;
-          const target = RCockpitEngine.roundToStep(base * (isShort ? 1 + pct : 1 - pct), cfg.priceStep);
-          $("stopInput").value = fmt(target, cfg.priceStep);
-          render();
-        });
-
-        $("sidePill").addEventListener("click", () => {
-          const cfg = SYMBOLS[state.symbol];
-          const base =
-            state.orderType === "limit" ? parseFloat($("entryInput").value) || state.livePrice : state.livePrice;
-          const curStop = parseFloat($("stopInput").value);
-          if (!(curStop > 0) || curStop === base) return;
-          const dist = Math.abs(base - curStop);
-          const flipped = curStop < base ? base + dist : Math.max(cfg.priceStep, base - dist);
-          $("stopInput").value = fmt(RCockpitEngine.roundToStep(flipped, cfg.priceStep), cfg.priceStep);
-          showToast("Mirrored side & stop-loss");
-          render();
-        });
-
-        $("autoLadderBtn").addEventListener("click", () => {
-          const cfg = SYMBOLS[state.symbol];
-          const stop = parseFloat($("stopInput").value);
-          if (!(stop > 0) || stop === state.livePrice) {
-            showToast("Set a valid stop-loss first");
-            return;
-          }
-          const n = state.splitLegs;
-          const span = state.livePrice - stop;
-          for (let i = 0; i < n; i++) {
-            const frac = 1 - (i * 0.65) / Math.max(1, n - 1);
-            const px = RCockpitEngine.roundToStep(stop + span * frac, cfg.priceStep);
-            $("legPrice" + i).value = fmt(px, cfg.priceStep);
-          }
-          showToast(`Generated ${n}-leg ladder`);
-          render();
-        });
-
-        document.addEventListener("keydown", (e) => {
-          if (e.key === "Escape" && state.locked) {
-            state.locked = false;
-            render();
-            showToast("Unlocked (Esc)");
-          } else if (e.key === "Enter" && state.mode === "single" && !state.locked && state.lastSinglePlan?.valid) {
-            if (document.activeElement && document.activeElement.tagName === "BUTTON") return;
-            state.locked = true;
-            render();
-            showToast("Locked & live syncing (Enter)");
-          }
+          const lines = state.ledger.map((r) => {
+            const tpTxt = Number(r.tpPrice) > 0 ? ` | TP ${r.tpPrice} (${r.netRR}R)` : "";
+            return `- ${r.ts} | ${r.symbol} ${r.side} | ${r.qty} @ ${r.entryPrice} | SL ${r.stopPrice}${tpTxt} | -${Math.round(r.riskUsdt)} U`;
+          });
+          copyText(lines.join("\n"), isEn() ? "Markdown Ledger" : "复盘流水");
         });
 
         document.querySelectorAll("[data-rcopy]").forEach((cell) =>
           cell.addEventListener("click", () => {
-            const val = cell.querySelector(".r-val").textContent;
-            if (val && val !== "--") {
-              navigator.clipboard?.writeText(val);
-              showToast(`Copied ${val}`);
-            }
+            const plan = state.mode === "split" ? state.lastSplitPlan : state.lastSinglePlan;
+            if (!plan || !plan.valid) return;
+            const k = cell.dataset.rcopy;
+            const val = k === "r1" ? plan.r1Price : k === "r2" ? plan.r2Price : plan.r3Price;
+            copyText(val, k.toUpperCase());
           })
         );
 
         $("outQty").addEventListener("click", () => {
-          const txt = $("outQty").textContent.split(" ")[0];
-          if (txt && txt !== "--") {
-            navigator.clipboard?.writeText(txt);
-            showToast(`Copied qty ${txt}`);
+          if (state.lastSinglePlan?.valid) {
+            copyText(state.lastSinglePlan.qty, isEn() ? "Qty" : "开仓量");
           }
         });
 
-        // Simulated live price ticks every 1.2s
+        // Keyboard shortcuts: Esc unlock, Enter lock, 1-5 stop (Shift = opposite), M/L mode
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && state.locked) {
+            e.preventDefault();
+            toggleLock();
+            return;
+          }
+          if (e.key === "Enter" && state.mode === "single" && slPctEditor.classList.contains("hidden")) {
+            if (e.target === stopInput || e.target === tpInput || e.target === riskInput || e.target === entryInput) {
+              e.preventDefault();
+              toggleLock();
+              return;
+            }
+            const tag = e.target ? e.target.tagName : "";
+            if (tag !== "BUTTON" && tag !== "SELECT" && tag !== "A" && !state.locked && state.lastSinglePlan?.valid) {
+              e.preventDefault();
+              toggleLock();
+            }
+            return;
+          }
+          const tag = e.target ? e.target.tagName : "";
+          const isTyping = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || Boolean(e.target?.isContentEditable);
+          if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+
+          const codeMatch = /^(?:Digit|Numpad)([1-5])$/.exec(e.code || "");
+          const shiftMap = { "!": 1, "@": 2, "#": 3, $: 4, "%": 5 };
+          const keyDigit = codeMatch
+            ? Number(codeMatch[1])
+            : /^[1-5]$/.test(e.key)
+            ? Number(e.key)
+            : shiftMap[e.key] || 0;
+          if (keyDigit >= 1 && keyDigit <= 5) {
+            e.preventDefault();
+            applyStopKey(keyDigit, e.shiftKey);
+            return;
+          }
+          if (state.mode === "single") {
+            if (e.key === "m" || e.key === "M") $("otypeMarket").click();
+            else if (e.key === "l" || e.key === "L") $("otypeLimit").click();
+          }
+        });
+
+        // Gentle mean-reverting live price simulation every 1.2s
         setInterval(() => {
           if (!$("liveTickToggle").checked) return;
           const cfg = SYMBOLS[state.symbol];
-          const delta = (Math.random() - 0.5) * 2 * cfg.tickVol;
-          state.livePrice = RCockpitEngine.roundToStep(Math.max(cfg.priceStep * 10, state.livePrice + delta), cfg.priceStep);
+          const prev = state.livePrice;
+          const pull = (state.anchorPrice - prev) * 0.08;
+          const stepDelta = (Math.random() - 0.5) * 2 * cfg.tickVol + pull;
+          const maxDrift = state.anchorPrice * 0.0045;
+          const clamped = Math.max(
+            state.anchorPrice - maxDrift,
+            Math.min(state.anchorPrice + maxDrift, prev + stepDelta)
+          );
+          const next = Engine.roundToStep(Math.max(cfg.priceStep * 10, clamped), cfg.priceStep);
+          state.livePrice = next;
+          flashPriceTick(prev, next);
           render();
         }, 1200);
 
+        // Boot
+        riskInput.value = String(prefs.maxLossUsdt);
+        applyStaticI18n();
         initDefaultsForSymbol("BTCUSDT");
         renderLedger();
       })();
