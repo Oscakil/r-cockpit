@@ -102,22 +102,46 @@
         <div class="field">
           <div class="field-head">
             <span id="stopLabel">止损价</span>
-            <div class="chips">
-              <button class="chip mono" data-slpct="-4">-4</button>
-              <button class="chip mono" data-slpct="-2">-2</button>
-              <button class="chip mono" data-slpct="2">+2</button>
-              <button class="chip mono" data-slpct="4">+4</button>
+            <div class="chips" id="slPctChips">
+              <button class="chip mono" type="button" data-slpct="-2" data-slslot="1" data-skey="2">-2</button>
+              <button class="chip mono" type="button" data-slpct="-1" data-slslot="0" data-skey="1">-1</button>
+              <button class="chip mono" type="button" data-slpct="1" data-slslot="0" data-skey="1">+1</button>
+              <button class="chip mono" type="button" data-slpct="2" data-slslot="1" data-skey="2">+2</button>
+              <button class="chip chip-icon" id="editSlPctBtn" type="button" title="自定义止损百分比（也可双击数字）" aria-label="自定义止损百分比">✎</button>
+            </div>
+            <div class="chips sl-pct-editor hidden" id="slPctEditor">
+              <span class="sl-pct-affix mono">±</span>
+              <input class="sl-pct-input mono" id="slPctInput0" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="1" aria-label="较近止损百分比" />
+              <input class="sl-pct-input mono" id="slPctInput1" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="2" aria-label="较远止损百分比" />
+              <span class="sl-pct-affix mono">%</span>
+              <button class="chip chip-save" id="saveSlPctBtn" type="button" title="保存 (Enter)" aria-label="保存">✓</button>
             </div>
           </div>
           <div class="input-box">
             <input class="mono" id="stopInput" type="text" inputmode="decimal" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="输入止损价（支持滚轮/↑↓微调）" />
             <span class="input-unit mono" id="stopPctTag">--</span>
           </div>
-          <div class="scrubber-row" title="拖动丝滑精调止损距离">
-            <span class="scrubber-edge mono">0.5%</span>
-            <input class="sl-slider" id="slSlider" type="range" min="0.5" max="8" step="0.1" value="2.0" />
-            <span class="scrubber-edge mono">8%</span>
+          <div class="struct-row">
+            <div class="chips">
+              <button class="chip struct-chip pending" id="structStopBtn" type="button" data-skey="3">前低</button>
+              <button class="chip atr-chip pending" id="atr1Btn" type="button" data-atrmult="1" data-skey="4">1×ATR</button>
+              <button class="chip atr-chip pending" id="atr2Btn" type="button" data-atrmult="2" data-skey="5">2×ATR</button>
+            </div>
+            <div class="tf-seg" id="tfSeg">
+              <button class="tf-btn" type="button" data-tf="15m">15m</button>
+              <button class="tf-btn" type="button" data-tf="1h">1h</button>
+              <button class="tf-btn" type="button" data-tf="4h">4h</button>
+            </div>
           </div>
+          <div class="scrubber-row" title="拖动丝滑精调止损距离（靠近刻度自动吸附）">
+            <span class="scrubber-edge mono" id="slMinTxt">0.2%</span>
+            <div class="slider-wrap">
+              <div class="slider-ticks" id="sliderTicks"></div>
+              <input class="sl-slider" id="slSlider" type="range" min="0.2" max="8" step="0.05" value="2.0" />
+            </div>
+            <span class="scrubber-edge mono" id="slMaxTxt">8%</span>
+          </div>
+          <div class="stop-hint hidden" id="stopHint"></div>
         </div>
 
         <!-- SHARED MAX LOSS BUDGET -->

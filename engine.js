@@ -283,7 +283,105 @@
     };
   }
 
+  /**
+   * Wilder ATR over OHLC bars ([{h,l,c}]), oldest first. Returns 0 if not enough data.
+   */
+  function computeAtr(bars, period = 14) {
+    if (!Array.isArray(bars) || bars.length < period + 1) return 0;
+    const trs = [];
+    for (let i = 1; i < bars.length; i++) {
+      const b = bars[i];
+      const pc = bars[i - 1].c;
+      trs.push(Math.max(b.h - b.l, Math.abs(b.h - pc), Math.abs(b.l - pc)));
+    }
+    let atr = trs.slice(0, period).reduce((a, v) => a + v, 0) / period;
+    for (let i = period; i < trs.length; i++) {
+      atr = (atr * (period - 1) + trs[i]) / period;
+    }
+    return atr > 0 && Number.isFinite(atr) ? atr : 0;
+  }
+
+  /**
+   * Nearest still-valid swing pivot stop beyond entry.
+   * LONG  -> most recent confirmed pivot low below entry that has not been broken since, minus buffer.
+   * SHORT -> mirror with pivot highs.
+   * Falls back to the extreme of the lookback window if no unbroken pivot exists.
+   *
+   * @param {Object} p
+   * @param {Array<{h:number,l:number}>} p.bars   oldest first (may include current forming bar)
+   * @param {number} p.entry
+   * @param {"LONG"|"SHORT"} p.side
+   * @param {number} p.atr
+   * @param {number} [p.priceStep]
+   * @param {number} [p.span=3]        bars on each side required to confirm a pivot
+   * @param {number} [p.minGapAtr=0.25] minimum distance from entry (in ATR) for a pivot to qualify
+   * @param {number} [p.bufferAtr=0.1]  extra room beyond the pivot (in ATR) against wick sweeps
+   */
+  function findStructureStop(p) {
+    const bars = Array.isArray(p.bars) ? p.bars : [];
+    const entry = Number(p.entry);
+    const atr = Number(p.atr) || 0;
+    const isLong = p.side !== "SHORT";
+    const span = p.span || 3;
+    const minGap = (p.minGapAtr !== undefined ? p.minGapAtr : 0.25) * atr;
+    const buffer = (p.bufferAtr !== undefined ? p.bufferAtr : 0.1) * atr;
+    const step = Number(p.priceStep) > 0 ? Number(p.priceStep) : inferPriceStep(entry);
+    const n = bars.length;
+    if (!(entry > 0) || n < span * 2 + 2) return null;
+
+    const val = (i) => (isLong ? bars[i].l : bars[i].h);
+    const better = (a, b) => (isLong ? a < b : a > b); // a is more extreme than b
+
+    // Running extreme of all bars after index i (inclusive) to test whether a pivot is still unbroken
+    const tailExtreme = new Array(n);
+    tailExtreme[n - 1] = val(n - 1);
+    for (let i = n - 2; i >= 0; i--) {
+      tailExtreme[i] = better(val(i), tailExtreme[i + 1]) ? val(i) : tailExtreme[i + 1];
+    }
+
+    const qualifies = (level) => (isLong ? level < entry - minGap : level > entry + minGap);
+    const build = (level, idx, kind) => {
+      const raw = isLong ? level - buffer : level + buffer;
+      const stop = roundToStep(Math.max(step, raw), step);
+      return {
+        stop,
+        level,
+        barsAgo: n - 1 - idx,
+        kind,
+        distPct: Number(((Math.abs(entry - stop) / entry) * 100).toFixed(2)),
+      };
+    };
+
+    for (let i = n - 1 - span; i >= span; i--) {
+      const v = val(i);
+      let isPivot = true;
+      let leftTurn = false;
+      let rightTurn = false;
+      for (let k = i - span; k <= i + span; k++) {
+        if (k === i) continue;
+        if (better(val(k), v)) {
+          isPivot = false;
+          break;
+        }
+        if (k < i && better(v, val(k))) leftTurn = true;
+        if (k > i && better(v, val(k))) rightTurn = true;
+      }
+      if (!isPivot || !leftTurn || !rightTurn) continue;
+      if (i + 1 < n && better(tailExtreme[i + 1], v)) continue; // already broken
+      if (!qualifies(v)) continue;
+      return build(v, i, "pivot");
+    }
+
+    // Fallback: absolute extreme of the window
+    let idx = 0;
+    for (let i = 1; i < n; i++) if (better(val(i), val(idx))) idx = i;
+    if (qualifies(val(idx))) return build(val(idx), idx, "extreme");
+    return null;
+  }
+
   root.RCockpitEngine = {
+    computeAtr,
+    findStructureStop,
     calculatePlan,
     calculateSplitPlan,
     computeRTargets,

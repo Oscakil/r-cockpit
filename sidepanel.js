@@ -52,7 +52,7 @@
       lockBtnIdle: "⚡ 锁定联动币安",
       lockBtnOfflinePrompt: "📋 输入止损价算仓位",
       lockBtnActive: "🔒 实时联动中 · 点击解锁",
-      hintIdle: "Enter 锁定 · Esc 解锁 · M/L 切换",
+      hintIdle: "Enter 锁定 · 1–5 止损 · M/L 切换",
       hintActive: "实时无感同步中 · 下单自动解锁",
       r1Label: "1R 推保本",
       r2Label: "2R 目标",
@@ -109,7 +109,7 @@
       lockBtnIdle: "⚡ Lock & Sync Binance",
       lockBtnOfflinePrompt: "📋 Enter stop-loss to size",
       lockBtnActive: "🔒 Live Syncing · Click to Unlock",
-      hintIdle: "Enter Lock · Esc Unlock · M/L Mode",
+      hintIdle: "Enter Lock · 1–5 Stop · M/L Mode",
       hintActive: "Silent sync active · Auto-unlocks on fill",
       r1Label: "1R Breakeven",
       r2Label: "2R Target",
@@ -138,6 +138,8 @@
     },
   };
 
+  const DEFAULT_SL_PCT_PRESETS = [1, 2];
+
   const prefs = {
     lang: "zh", // 'zh' | 'en'
     mode: "single", // 'single' | 'split'
@@ -146,7 +148,16 @@
     dailyRiskCap: 1000,
     splitLegCount: 2,
     splitWeightMode: "even",
+    slPctPresets: [...DEFAULT_SL_PCT_PRESETS],
+    atrTf: "1h",
   };
+
+  const FEE_RATE = 0.0012;
+  const FEE_SHARE_WARN = 0.2;
+  const FEE_SHARE_DANGER = 0.35;
+  const MIN_HEALTHY_STOP_PCT = Number((FEE_RATE * 100 * (1 / FEE_SHARE_WARN - 1)).toFixed(2)); // 0.48%
+  const KL_TTL = { "15m": 60000, "1h": 120000, "4h": 300000 };
+  const SLIDER_MIN = 0.2;
 
   const runtime = {
     activeTabId: null,
@@ -170,6 +181,11 @@
     latestSplitPlan: null,
     splitFilledFlags: [false, false, false],
     ledger: [],
+    kl: { key: "", ts: 0, bars: [], atr: 0 },
+    klLoading: null,
+    klRetryAt: 0,
+    stopSource: null,
+    sliderTicks: [],
   };
 
   const $ = (id) => document.getElementById(id);
@@ -191,6 +207,19 @@
   const entryInput = $("entryInput");
   const snatchBookBtn = $("snatchBookBtn");
   const stopLabel = $("stopLabel");
+  const slPctChips = $("slPctChips");
+  const slPctBtns = Array.from(document.querySelectorAll("[data-slpct]"));
+  const editSlPctBtn = $("editSlPctBtn");
+  const slPctEditor = $("slPctEditor");
+  const slPctInputs = [$("slPctInput0"), $("slPctInput1")];
+  const saveSlPctBtn = $("saveSlPctBtn");
+  const structStopBtn = $("structStopBtn");
+  const atrBtns = [$("atr1Btn"), $("atr2Btn")];
+  const tfBtns = Array.from(document.querySelectorAll(".tf-btn"));
+  const sliderTicksEl = $("sliderTicks");
+  const slMinTxt = $("slMinTxt");
+  const slMaxTxt = $("slMaxTxt");
+  const stopHint = $("stopHint");
   const stopInput = $("stopInput");
   const stopPctTag = $("stopPctTag");
   const slSlider = $("slSlider");
@@ -302,7 +331,117 @@
     showToast(prefs.lang === "en" ? `Copied${label ? " " + label : ""}: ${str}` : `已复制${label ? " " + label : ""}：${str}`);
   }
 
+  function normalizeSlPctPresets(raw) {
+    if (!Array.isArray(raw) || raw.length !== 2) return [...DEFAULT_SL_PCT_PRESETS];
+    const parsed = raw.map((v) => Math.round(Math.abs(Number(v)) * 100) / 100);
+    if (parsed.some((v) => !Number.isFinite(v) || v < 0.05 || v > 80)) {
+      return [...DEFAULT_SL_PCT_PRESETS];
+    }
+    if (parsed[0] === parsed[1]) return [...DEFAULT_SL_PCT_PRESETS];
+    return parsed[0] < parsed[1] ? parsed : [parsed[1], parsed[0]];
+  }
+
+  function formatPctVal(v) {
+    return String(Math.round(v * 100) / 100);
+  }
+
+  function renderSlPctChips() {
+    const [near, far] = normalizeSlPctPresets(prefs.slPctPresets);
+    const items = [
+      { pct: -far, label: `-${formatPctVal(far)}` },
+      { pct: -near, label: `-${formatPctVal(near)}` },
+      { pct: near, label: `+${formatPctVal(near)}` },
+      { pct: far, label: `+${formatPctVal(far)}` },
+    ];
+    slPctBtns.forEach((btn, idx) => {
+      const item = items[idx];
+      if (!item) return;
+      btn.dataset.slpct = String(item.pct);
+      btn.textContent = item.label;
+      btn.title =
+        prefs.lang === "en"
+          ? `Set stop to ${item.label}% · Key ${btn.dataset.skey} · Double-click to edit`
+          : `设为 ${item.label}% 止损 · 快捷键 ${btn.dataset.skey} · 双击编辑`;
+    });
+    editSlPctBtn.title =
+      prefs.lang === "en"
+        ? "Edit stop-loss % presets (or double-click chip)"
+        : "自定义止损百分比（也可双击数字）";
+    saveSlPctBtn.title = prefs.lang === "en" ? "Save (Enter)" : "保存 (Enter)";
+  }
+
+  function openSlPctEditor(focusIdx = 0) {
+    const [near, far] = normalizeSlPctPresets(prefs.slPctPresets);
+    slPctInputs[0].value = formatPctVal(near);
+    slPctInputs[1].value = formatPctVal(far);
+    slPctChips.classList.add("hidden");
+    slPctEditor.classList.remove("hidden");
+    const target = slPctInputs[focusIdx === 1 ? 1 : 0];
+    target.focus();
+    target.select();
+  }
+
+  function closeSlPctEditor(commit, silentInvalid = false) {
+    if (slPctEditor.classList.contains("hidden")) return;
+    if (!commit) {
+      slPctEditor.classList.add("hidden");
+      slPctChips.classList.remove("hidden");
+      return;
+    }
+
+    const v0 = Math.round(Math.abs(parseCleanNumber(slPctInputs[0].value)) * 100) / 100;
+    const v1 = Math.round(Math.abs(parseCleanNumber(slPctInputs[1].value)) * 100) / 100;
+    const bad0 = !Number.isFinite(v0) || v0 < 0.05 || v0 > 80;
+    const bad1 = !Number.isFinite(v1) || v1 < 0.05 || v1 > 80;
+
+    if (bad0 || bad1) {
+      if (!silentInvalid) {
+        showToast(
+          prefs.lang === "en" ? "Enter values between 0.05 and 80" : "请输入 0.05–80 之间的百分比",
+          true
+        );
+        const target = slPctInputs[bad0 ? 0 : 1];
+        target.focus();
+        target.select();
+        return;
+      }
+      slPctEditor.classList.add("hidden");
+      slPctChips.classList.remove("hidden");
+      return;
+    }
+
+    if (v0 === v1) {
+      if (!silentInvalid) {
+        showToast(prefs.lang === "en" ? "Two percentages must differ" : "两个百分比不能相同", true);
+        slPctInputs[1].focus();
+        slPctInputs[1].select();
+        return;
+      }
+      slPctEditor.classList.add("hidden");
+      slPctChips.classList.remove("hidden");
+      return;
+    }
+
+    const next = v0 < v1 ? [v0, v1] : [v1, v0];
+    const prev = normalizeSlPctPresets(prefs.slPctPresets);
+    const changed = next[0] !== prev[0] || next[1] !== prev[1];
+    prefs.slPctPresets = next;
+    persistPrefs();
+    renderSlPctChips();
+    refreshStopAids();
+    slPctEditor.classList.add("hidden");
+    slPctChips.classList.remove("hidden");
+    if (changed) {
+      showToast(
+        prefs.lang === "en"
+          ? `Stop presets saved: ±${formatPctVal(next[0])}% / ±${formatPctVal(next[1])}%`
+          : `止损快捷按钮已保存：±${formatPctVal(next[0])}% / ±${formatPctVal(next[1])}%`
+      );
+    }
+  }
+
   function applyStaticI18n() {
+    renderSlPctChips();
     langBtn.textContent = t("langBtn");
     $("tabSingle").textContent = t("singleTab");
     $("tabSplit").textContent = t("splitTab");
@@ -438,6 +577,8 @@
 
     if (symChanged) {
       runtime.entryInputTouched = false;
+      runtime.stopSource = null;
+      runtime.klRetryAt = 0;
       entryInput.value = runtime.livePrice > 0 ? String(runtime.livePrice) : "";
       stopInput.value = "";
       legInputs.forEach((inp) => (inp.value = ""));
@@ -451,6 +592,7 @@
           true
         );
       }
+      loadKlines();
     }
 
     updateHeader();
@@ -684,8 +826,327 @@
     }
   }
 
+  // --- Stop Aids: Klines / ATR / Structure / Slider Ticks / Warnings ---
+  const klKey = () => `${runtime.symbol}|${prefs.atrTf}`;
+  const getAtr = () => (runtime.kl.key === klKey() ? runtime.kl.atr : 0);
+  const getBars = () => (runtime.kl.key === klKey() ? runtime.kl.bars : []);
+  const klFresh = () =>
+    runtime.kl.key === klKey() && runtime.kl.atr > 0 && Date.now() - runtime.kl.ts < (KL_TTL[prefs.atrTf] || 120000);
+
+  function loadKlines(force = false) {
+    const key = klKey();
+    if (!force && klFresh()) return Promise.resolve(true);
+    if (runtime.klLoading && runtime.klLoading.key === key) return runtime.klLoading.promise;
+    const [sym, tf] = key.split("|");
+    const promise = (async () => {
+      try {
+        const resp = await fetch(
+          `https://fapi.binance.com/fapi/v1/klines?symbol=${encodeURIComponent(sym)}&interval=${tf}&limit=150`
+        );
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const raw = await resp.json();
+        const bars = (Array.isArray(raw) ? raw : [])
+          .map((r) => ({ h: Number(r[2]), l: Number(r[3]), c: Number(r[4]) }))
+          .filter((b) => b.h > 0 && b.l > 0 && b.c > 0);
+        const atr = window.RCockpitEngine.computeAtr(bars.slice(0, -1), 14);
+        if (!(atr > 0)) throw new Error("ATR unavailable");
+        runtime.kl = { key, ts: Date.now(), bars, atr };
+        runtime.klRetryAt = 0;
+        return true;
+      } catch (_) {
+        runtime.klRetryAt = Date.now() + 15000;
+        return false;
+      } finally {
+        if (runtime.klLoading && runtime.klLoading.key === key) runtime.klLoading = null;
+        refreshStopAids();
+      }
+    })();
+    runtime.klLoading = { key, promise };
+    return promise;
+  }
+
+  function currentBase() {
+    return prefs.mode === "split"
+      ? parseCleanNumber(legInputs[0].value) || runtime.livePrice
+      : parseCleanNumber(entryInput.value) || runtime.livePrice;
+  }
+
+  function currentPriceStep(base) {
+    const rules = runtime.exchangeRules[runtime.symbol] || {};
+    return rules.priceStep || window.RCockpitEngine.inferPriceStep(base);
+  }
+
+  function currentSide() {
+    const plan = prefs.mode === "split" ? runtime.latestSplitPlan : runtime.latestSinglePlan;
+    return plan && plan.valid ? plan.side : runtime.lastSideBias || "LONG";
+  }
+
+  function priceAtDist(base, distAbs, side, step) {
+    const raw = side === "SHORT" ? base + distAbs : base - distAbs;
+    return Math.max(step, window.RCockpitEngine.roundToStep(raw, step));
+  }
+
+  /** All quick-stop candidates for one side, keyed by source id. */
+  function getStopCandidates(side) {
+    const base = currentBase();
+    if (!(base > 0)) return { base: 0, list: [] };
+    const step = currentPriceStep(base);
+    const [near, far] = normalizeSlPctPresets(prefs.slPctPresets);
+    const sign = side === "SHORT" ? 1 : -1;
+    const list = [];
+    for (const pct of [near, far]) {
+      const signed = sign * pct;
+      list.push({
+        source: `pct:${signed}`,
+        kind: "pct",
+        price: Math.max(step, window.RCockpitEngine.roundToStep(base * (1 + signed / 100), step)),
+      });
+    }
+    const atr = getAtr();
+    if (atr > 0) {
+      for (const mult of [1, 2]) {
+        list.push({ source: `atr:${mult}`, kind: "atr", price: priceAtDist(base, atr * mult, side, step) });
+      }
+      const st = window.RCockpitEngine.findStructureStop({
+        bars: getBars(),
+        entry: base,
+        side,
+        atr,
+        priceStep: step,
+      });
+      if (st) list.push({ source: "struct", kind: "struct", price: st.stop, meta: st });
+    }
+    list.forEach((c) => {
+      c.distPct = (Math.abs(base - c.price) / base) * 100;
+    });
+    return { base, step, atr, list };
+  }
+
+  function niceCeil(v) {
+    if (v <= 10) return Math.ceil(v);
+    if (v <= 20) return Math.ceil(v / 2) * 2;
+    return Math.ceil(v / 5) * 5;
+  }
+
+  function flashChip(el) {
+    if (!el) return;
+    el.classList.remove("key-flash");
+    void el.offsetWidth;
+    el.classList.add("key-flash");
+    setTimeout(() => el.classList.remove("key-flash"), 340);
+  }
+
+  function applyStopPrice(price, source) {
+    if (!(price > 0)) return;
+    stopInput.value = String(price);
+    runtime.stopSource = source || null;
+    recalculate();
+  }
+
+  function chipForSource(source) {
+    if (!source) return null;
+    if (source === "struct") return structStopBtn;
+    if (source.startsWith("atr:")) return atrBtns[Number(source.slice(4)) - 1] || null;
+    if (source.startsWith("pct:")) {
+      const v = Number(source.slice(4));
+      return slPctBtns.find((b) => Number(b.dataset.slpct) === v) || null;
+    }
+    return null;
+  }
+
+  /**
+   * Quick stop by key: 1/2 = near/far %, 3 = swing structure, 4/5 = 1x/2x ATR.
+   * Follows current side; `opposite` mirrors to the other side.
+   */
+  async function applyStopKey(key, opposite = false) {
+    const base = currentBase();
+    if (!(base > 0)) {
+      showToast(
+        prefs.lang === "en" ? "Enter an entry price or open Binance Futures" : "请先输入入场价或打开币安合约页",
+        true
+      );
+      return;
+    }
+    let side = currentSide();
+    if (opposite) side = side === "LONG" ? "SHORT" : "LONG";
+    const sourceByKey = { 3: "struct", 4: "atr:1", 5: "atr:2" };
+    let source;
+    if (key === 1 || key === 2) {
+      const pct = normalizeSlPctPresets(prefs.slPctPresets)[key - 1];
+      source = `pct:${side === "SHORT" ? pct : -pct}`;
+    } else {
+      source = sourceByKey[key];
+      if (!source) return;
+      if (!klFresh()) {
+        const ok = await loadKlines(true);
+        if (!ok && !(getAtr() > 0)) {
+          showToast(prefs.lang === "en" ? "Klines unavailable — check network" : "K 线加载失败，请检查网络后重试", true);
+          return;
+        }
+      }
+    }
+    const cand = getStopCandidates(side).list.find((c) => c.source === source);
+    if (!cand) {
+      if (source === "struct") {
+        showToast(
+          prefs.lang === "en"
+            ? `No valid swing ${side === "LONG" ? "low" : "high"} beyond entry on ${prefs.atrTf}`
+            : `${prefs.atrTf} 内没有有效${side === "LONG" ? "前低" : "前高"}（距入场太近或已被跌破），可换周期`,
+          true
+        );
+      }
+      return;
+    }
+    applyStopPrice(cand.price, source);
+    flashChip(chipForSource(source));
+  }
+
+  function updateStopHint(base, stop, atr) {
+    if (!(base > 0) || !(stop > 0) || base === stop) {
+      stopHint.classList.add("hidden");
+      return;
+    }
+    const diff = Math.abs(base - stop);
+    const fee = ((base + stop) / 2) * FEE_RATE;
+    const feeShare = fee / (diff + fee);
+    const atrMult = atr > 0 ? diff / atr : null;
+    const en = prefs.lang === "en";
+    const parts = [];
+    let level = 0;
+
+    if (feeShare >= FEE_SHARE_WARN) {
+      const pctTxt = Math.round(feeShare * 100);
+      level = Math.max(level, feeShare >= FEE_SHARE_DANGER ? 2 : 1);
+      parts.push(
+        en
+          ? `Fees eat ${pctTxt}% of risk (keep stop ≥ ${MIN_HEALTHY_STOP_PCT}%)`
+          : `费用吃掉 ${pctTxt}% 风险额（止损建议 ≥ ${MIN_HEALTHY_STOP_PCT}%）`
+      );
+    }
+    if (atrMult !== null && atrMult < 0.5) {
+      level = Math.max(level, atrMult < 0.3 ? 2 : 1);
+      parts.push(
+        en
+          ? `only ${atrMult.toFixed(1)}×ATR(${prefs.atrTf}) — normal noise can hit it`
+          : `仅 ${atrMult.toFixed(1)}×ATR(${prefs.atrTf})，正常波动就可能扫损`
+      );
+    }
+
+    if (!parts.length) {
+      stopHint.classList.add("hidden");
+      return;
+    }
+    stopHint.textContent = `⚠ ${parts.join(" · ")}`;
+    stopHint.classList.toggle("danger", level >= 2);
+    stopHint.classList.remove("hidden");
+  }
+
+  function refreshStopAids() {
+    const en = prefs.lang === "en";
+    const side = currentSide();
+    const { base, list } = getStopCandidates(side);
+    const atr = getAtr();
+    const atrPct = atr > 0 && base > 0 ? (atr / base) * 100 : 0;
+    const loading = Boolean(runtime.klLoading);
+    const stop = parseCleanNumber(stopInput.value);
+    const curDist = base > 0 && stop > 0 && stop !== base ? (Math.abs(base - stop) / base) * 100 : 0;
+
+    // Timeframe toggle
+    tfBtns.forEach((b) => b.classList.toggle("active", b.dataset.tf === prefs.atrTf));
+
+    // Structure chip
+    const sign = side === "SHORT" ? "+" : "-";
+    const structCand = list.find((c) => c.source === "struct");
+    structStopBtn.textContent = side === "SHORT" ? (en ? "Swing H" : "前高") : en ? "Swing L" : "前低";
+    structStopBtn.classList.toggle("pending", !structCand);
+    if (structCand) {
+      const m = structCand.meta;
+      structStopBtn.title = en
+        ? `Stop ${formatPrice(structCand.price)} (${sign}${structCand.distPct.toFixed(2)}%) · ${prefs.atrTf} swing ${formatPrice(m.level)} (${m.barsAgo} bars ago) + 0.1 ATR buffer · Key 3 (Shift = opposite)`
+        : `止损 ${formatPrice(structCand.price)}（${sign}${structCand.distPct.toFixed(2)}%）· ${prefs.atrTf} ${side === "SHORT" ? "前高" : "前低"} ${formatPrice(m.level)}（${m.barsAgo} 根前）外放 0.1 ATR · 快捷键 3（Shift 反向）`;
+    } else {
+      structStopBtn.title = loading
+        ? en ? "Loading klines…" : "K 线加载中…"
+        : !(base > 0)
+        ? en ? "Enter entry price or open Binance tab" : "先输入入场价或打开币安合约页"
+        : atr > 0
+        ? en ? "No valid swing beyond entry — try another timeframe" : "没有有效前低/前高，可换周期"
+        : en ? "Klines unavailable — click to retry" : "K 线未加载，点击重试";
+    }
+
+    // ATR chips
+    atrBtns.forEach((btn, idx) => {
+      const cand = list.find((c) => c.source === `atr:${idx + 1}`);
+      btn.classList.toggle("pending", !cand);
+      btn.title = cand
+        ? en
+          ? `Stop ${formatPrice(cand.price)} (${sign}${cand.distPct.toFixed(2)}%) · ATR(14, ${prefs.atrTf}) = ${atrPct.toFixed(2)}% · Key ${idx + 4} (Shift = opposite)`
+          : `止损 ${formatPrice(cand.price)}（${sign}${cand.distPct.toFixed(2)}%）· ATR(14, ${prefs.atrTf}) = ${atrPct.toFixed(2)}% · 快捷键 ${idx + 4}（Shift 反向）`
+        : loading
+        ? en ? "Loading klines…" : "K 线加载中…"
+        : !(base > 0) && atr > 0
+        ? en ? `ATR(14, ${prefs.atrTf}) ≈ ${formatPrice(Math.round(atr * 100) / 100)} · Enter entry price first` : `ATR(14, ${prefs.atrTf}) ≈ ${formatPrice(Math.round(atr * 100) / 100)} · 先输入入场价`
+        : en ? "Klines unavailable — click to retry" : "K 线未加载，点击重试";
+    });
+
+    // Active source highlight
+    const activeChip = chipForSource(runtime.stopSource);
+    [...slPctBtns, structStopBtn, ...atrBtns].forEach((b) => b.classList.toggle("src-active", b === activeChip));
+
+    // Adaptive slider range: always covers presets, 2×ATR, structure and the current stop
+    const [, far] = normalizeSlPctPresets(prefs.slPctPresets);
+    const wants = [8, far * 1.25, atrPct * 2.5, curDist * 1.1];
+    if (structCand) wants.push(structCand.distPct * 1.15);
+    const sMax = Math.min(80, niceCeil(Math.max(...wants)));
+    if (!runtime.sliderDragging) {
+      if (Number(slSlider.max) !== sMax) slSlider.max = String(sMax);
+      if (Number(slSlider.min) !== SLIDER_MIN) slSlider.min = String(SLIDER_MIN);
+      slMinTxt.textContent = `${SLIDER_MIN}%`;
+      slMaxTxt.textContent = `${sMax}%`;
+      if (curDist > 0) {
+        slSlider.value = String(Math.max(SLIDER_MIN, Math.min(sMax, curDist)));
+      }
+    }
+
+    // Slider ticks (presets, ATR, structure) with snap targets
+    const rMin = Number(slSlider.min);
+    const rMax = Number(slSlider.max);
+    const span = rMax - rMin;
+    const tol = span * 0.012;
+    runtime.sliderTicks = list
+      .filter((c) => c.distPct >= rMin && c.distPct <= rMax)
+      .map((c) => ({ ...c, frac: (c.distPct - rMin) / span }));
+    sliderTicksEl.innerHTML = runtime.sliderTicks
+      .map((c) => {
+        const hit = curDist > 0 && Math.abs(curDist - c.distPct) <= tol;
+        return `<span class="sl-tick ${c.kind === "pct" ? "" : c.kind}${hit ? " hit" : ""}" style="left:${(c.frac * 100).toFixed(2)}%"></span>`;
+      })
+      .join("");
+
+    // ATR multiple next to stop distance tag
+    const splitPlan = runtime.latestSplitPlan;
+    const refEntry =
+      prefs.mode === "split" && splitPlan && splitPlan.valid ? splitPlan.avgEntryPrice : base;
+    const oldMult = stopPctTag.querySelector(".atr-mult");
+    if (oldMult) oldMult.remove();
+    if (atr > 0 && curDist > 0 && refEntry > 0 && stopPctTag.textContent !== "--") {
+      const multEl = document.createElement("span");
+      multEl.className = "atr-mult";
+      multEl.textContent = ` · ${(Math.abs(refEntry - stop) / atr).toFixed(1)} ATR`;
+      stopPctTag.appendChild(multEl);
+    }
+
+    // Fee + noise warnings (single: entry; split: average entry)
+    updateStopHint(refEntry, stop, atr);
+  }
+
   // --- Recalculate Single & Split Plans ---
   function recalculate() {
+    recalculateCore();
+    refreshStopAids();
+  }
+
+  function recalculateCore() {
     const rules = runtime.exchangeRules[runtime.symbol] || {};
     const stopVal = parseCleanNumber(stopInput.value);
     const riskVal = parseCleanNumber(riskInput.value);
@@ -716,8 +1177,8 @@
       runtime.latestSinglePlan = plan;
 
       if (!plan.valid) {
-        sidePill.className = "side-pill";
-        sidePill.innerHTML = "--";
+        sidePill.className = "side-pill bias-hint";
+        sidePill.innerHTML = `<span>${runtime.lastSideBias === "SHORT" ? t("short") : t("long")}</span><span class="side-flip">⇄</span>`;
         stopPctTag.className = "input-unit mono";
         stopPctTag.textContent = "--";
         sumLeft.textContent = stopVal > 0 ? plan.reason : t("enterSlPrompt");
@@ -738,12 +1199,6 @@
       sidePill.innerHTML = `<span>${plan.side === "LONG" ? t("long") : t("short")}</span><span class="side-flip">⇄</span>`;
       stopPctTag.className = `input-unit mono ${plan.side === "LONG" ? "long-dist" : "short-dist"}`;
       stopPctTag.textContent = `${plan.side === "LONG" ? "-" : "+"}${plan.stopDistPct}%`;
-
-      // Sync slider silently to current stop distance (clamped to slider range)
-      const clampedPct = Math.max(0.5, Math.min(8, plan.stopDistPct));
-      if (document.activeElement !== slSlider) {
-        slSlider.value = String(Number(clampedPct.toFixed(1)));
-      }
 
       sumLeft.textContent = `${t("notionalPrefix")} ${plan.notionalUsdt.toLocaleString("en-US")} U`;
       sumSub.textContent = `${t("realLossPrefix")} -${plan.actualRiskUsdt} U`;
@@ -793,8 +1248,8 @@
     runtime.latestSplitPlan = splitPlan;
 
     if (!splitPlan.valid) {
-      splitSidePill.className = "side-pill";
-      splitSidePill.textContent = "--";
+      splitSidePill.className = "side-pill bias-hint";
+      splitSidePill.innerHTML = `<span>${runtime.lastSideBias === "SHORT" ? t("short") : t("long")}</span><span class="side-flip">⇄</span>`;
       stopPctTag.className = "input-unit mono";
       stopPctTag.textContent = "--";
       for (let i = 0; i < 3; i++) {
@@ -808,14 +1263,9 @@
 
     runtime.lastSideBias = splitPlan.side;
     splitSidePill.className = `side-pill ${splitPlan.side === "LONG" ? "long" : "short"}`;
-    splitSidePill.textContent = splitPlan.side === "LONG" ? t("long") : t("short");
+    splitSidePill.innerHTML = `<span>${splitPlan.side === "LONG" ? t("long") : t("short")}</span><span class="side-flip">⇄</span>`;
     stopPctTag.className = `input-unit mono ${splitPlan.side === "LONG" ? "long-dist" : "short-dist"}`;
     stopPctTag.textContent = `${t("avgWord")} ${splitPlan.side === "LONG" ? "-" : "+"}${splitPlan.avgStopDistPct}%`;
-
-    const clampedPct = Math.max(0.5, Math.min(8, splitPlan.avgStopDistPct));
-    if (document.activeElement !== slSlider) {
-      slSlider.value = String(Number(clampedPct.toFixed(1)));
-    }
 
     for (let i = 0; i < 3; i++) {
       const leg = splitPlan.legs.find((l) => l.index === i);
@@ -884,7 +1334,10 @@
     runtime.entryInputTouched = true;
     recalculate();
   });
-  attachNudge(stopInput, priceNudgeStep, () => recalculate());
+  attachNudge(stopInput, priceNudgeStep, () => {
+    runtime.stopSource = null;
+    recalculate();
+  });
   attachNudge(riskInput, () => 50, () => {
     const v = parseCleanNumber(riskInput.value);
     if (v > 0) prefs.maxLossUsdt = v;
@@ -1022,22 +1475,52 @@
     };
   });
 
-  // 1-Click Mirror Flip Long <-> Short
+  // 1-Click Mirror Flip Long <-> Short (or toggle default bias before stop is entered)
   sidePill.onclick = () => {
     const entry = parseCleanNumber(entryInput.value) || runtime.livePrice;
     const stop = parseCleanNumber(stopInput.value);
-    if (!(entry > 0) || !(stop > 0) || entry === stop) return;
+    if (!(entry > 0) || !(stop > 0) || entry === stop) {
+      runtime.lastSideBias = runtime.lastSideBias === "SHORT" ? "LONG" : "SHORT";
+      recalculate();
+      return;
+    }
     const rules = runtime.exchangeRules[runtime.symbol] || {};
     const step = rules.priceStep || window.RCockpitEngine.inferPriceStep(entry);
     const diff = entry - stop; // >0 if LONG, <0 if SHORT
     const mirrored = Math.max(step, window.RCockpitEngine.roundToStep(entry + diff, step));
     stopInput.value = String(mirrored);
+    if (runtime.stopSource && runtime.stopSource.startsWith("pct:")) {
+      runtime.stopSource = `pct:${-Number(runtime.stopSource.slice(4))}`;
+    } else {
+      runtime.stopSource = null;
+    }
     recalculate();
     showToast(
       prefs.lang === "en"
         ? `Flipped to ${mirrored < entry ? "LONG" : "SHORT"} · SL ${mirrored}`
         : `已镜像翻转：${mirrored < entry ? "做多" : "做空"} · 止损 ${mirrored}`
     );
+  };
+
+  splitSidePill.onclick = () => {
+    const base = parseCleanNumber(legInputs[0].value) || runtime.livePrice;
+    const stop = parseCleanNumber(stopInput.value);
+    if (!runtime.latestSplitPlan?.valid || !(base > 0) || !(stop > 0) || base === stop) {
+      runtime.lastSideBias = runtime.lastSideBias === "SHORT" ? "LONG" : "SHORT";
+      recalculate();
+      return;
+    }
+    const step = currentPriceStep(base);
+    for (let i = 0; i < prefs.splitLegCount; i++) {
+      const p = parseCleanNumber(legInputs[i].value);
+      if (p > 0) {
+        legInputs[i].value = String(Math.max(step, window.RCockpitEngine.roundToStep(base + (base - p), step)));
+      }
+    }
+    stopInput.value = String(Math.max(step, window.RCockpitEngine.roundToStep(base + (base - stop), step)));
+    runtime.splitFilledFlags = [false, false, false];
+    runtime.stopSource = null;
+    recalculate();
   };
 
   $("useLiveEntry").onclick = () => {
@@ -1068,35 +1551,94 @@
     );
   };
 
-  document.querySelectorAll("[data-slpct]").forEach((btn) => {
+  slPctBtns.forEach((btn) => {
     btn.onclick = () => {
-      const base =
-        prefs.mode === "split"
-          ? parseCleanNumber(legInputs[0].value) || runtime.livePrice
-          : parseCleanNumber(entryInput.value) || runtime.livePrice;
+      const base = currentBase();
       if (!(base > 0)) return;
       const pct = Number(btn.dataset.slpct) / 100;
-      const rules = runtime.exchangeRules[runtime.symbol] || {};
-      const step = rules.priceStep || window.RCockpitEngine.inferPriceStep(base);
-      stopInput.value = String(window.RCockpitEngine.roundToStep(base * (1 + pct), step));
-      recalculate();
+      const step = currentPriceStep(base);
+      const nextStop = window.RCockpitEngine.roundToStep(base * (1 + pct), step);
+      applyStopPrice(Math.max(step, nextStop), `pct:${btn.dataset.slpct}`);
+    };
+    btn.ondblclick = (e) => {
+      e.preventDefault();
+      openSlPctEditor(Number(btn.dataset.slslot));
     };
   });
 
-  // Silky Stop-Distance Drag Scrubber
+  editSlPctBtn.onclick = () => openSlPctEditor(0);
+
+  saveSlPctBtn.onmousedown = (e) => e.preventDefault();
+  saveSlPctBtn.onclick = () => closeSlPctEditor(true, false);
+
+  slPctInputs.forEach((inp) => {
+    inp.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSlPctEditor(true, false);
+      } else if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        closeSlPctEditor(false);
+      }
+    });
+  });
+
+  slPctEditor.addEventListener("focusout", () => {
+    setTimeout(() => {
+      if (!slPctEditor.classList.contains("hidden") && !slPctEditor.contains(document.activeElement)) {
+        closeSlPctEditor(true, true);
+      }
+    }, 0);
+  });
+
+  // Structure / ATR quick stops (Shift-click = opposite side)
+  structStopBtn.onclick = (e) => applyStopKey(3, e.shiftKey);
+  atrBtns.forEach((btn, idx) => {
+    btn.onclick = (e) => applyStopKey(idx + 4, e.shiftKey);
+  });
+
+  tfBtns.forEach((btn) => {
+    btn.onclick = () => {
+      if (prefs.atrTf === btn.dataset.tf) return;
+      prefs.atrTf = btn.dataset.tf;
+      persistPrefs();
+      runtime.klRetryAt = 0;
+      refreshStopAids();
+      loadKlines();
+    };
+  });
+
+  // Silky Stop-Distance Drag Scrubber (magnetic snap to preset / ATR / structure ticks)
+  slSlider.addEventListener("pointerdown", () => {
+    runtime.sliderDragging = true;
+  });
+  const endSliderDrag = () => {
+    if (!runtime.sliderDragging) return;
+    runtime.sliderDragging = false;
+    refreshStopAids();
+  };
+  slSlider.addEventListener("change", endSliderDrag);
+  window.addEventListener("pointerup", endSliderDrag);
+  window.addEventListener("pointercancel", endSliderDrag);
+
   slSlider.addEventListener("input", () => {
-    const base =
-      prefs.mode === "split"
-        ? parseCleanNumber(legInputs[0].value) || runtime.livePrice
-        : parseCleanNumber(entryInput.value) || runtime.livePrice;
+    const base = currentBase();
     if (!(base > 0)) return;
-    const pct = Number(slSlider.value) / 100;
-    const isShort = runtime.lastSideBias === "SHORT";
-    const rules = runtime.exchangeRules[runtime.symbol] || {};
-    const step = rules.priceStep || window.RCockpitEngine.inferPriceStep(base);
-    const nextStop = window.RCockpitEngine.roundToStep(base * (isShort ? 1 + pct : 1 - pct), step);
-    stopInput.value = String(Math.max(step, nextStop));
-    recalculate();
+    const v = Number(slSlider.value);
+    const span = Number(slSlider.max) - Number(slSlider.min);
+    let snap = null;
+    for (const tk of runtime.sliderTicks) {
+      const d = Math.abs(tk.distPct - v);
+      if (d <= span * 0.012 && (!snap || d < Math.abs(snap.distPct - v))) snap = tk;
+    }
+    if (snap) {
+      applyStopPrice(snap.price, snap.source);
+      return;
+    }
+    const step = currentPriceStep(base);
+    applyStopPrice(priceAtDist(base, base * (v / 100), runtime.lastSideBias, step), null);
   });
 
   // Auto-Ladder Generator for Split Mode
@@ -1146,7 +1688,10 @@
     recalculate();
   };
 
-  stopInput.oninput = () => recalculate();
+  stopInput.oninput = () => {
+    runtime.stopSource = null;
+    recalculate();
+  };
 
   outQty.onclick = () => {
     if (!runtime.latestSinglePlan?.valid) return;
@@ -1213,6 +1758,14 @@
       return;
     }
     const isTyping = e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA");
+    if (!isTyping && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code || "");
+      if (digit) {
+        e.preventDefault();
+        applyStopKey(Number(digit[1]), e.shiftKey);
+        return;
+      }
+    }
     if (!isTyping && prefs.mode === "single" && !e.metaKey && !e.ctrlKey && !e.altKey) {
       if (e.key === "m" || e.key === "M") {
         $("otypeMarket").click();
@@ -1476,6 +2029,8 @@
     if (savedPrefs && typeof savedPrefs === "object") {
       Object.assign(prefs, savedPrefs);
     }
+    prefs.slPctPresets = normalizeSlPctPresets(prefs.slPctPresets);
+    if (!KL_TTL[prefs.atrTf]) prefs.atrTf = "1h";
     const savedLedger = await loadStorage(LEDGER_KEY, []);
     if (Array.isArray(savedLedger)) {
       runtime.ledger = savedLedger;
@@ -1487,12 +2042,16 @@
     renderLedger();
     await refreshActiveTab();
     loadExchangeInfo();
+    loadKlines();
 
     setInterval(() => {
       if (!runtime.connected && HAS_CHROME_EXT) {
         refreshActiveTab();
       } else {
         updateHeader();
+      }
+      if (!klFresh() && !runtime.klLoading && Date.now() >= runtime.klRetryAt) {
+        loadKlines();
       }
     }, 2000);
   }
